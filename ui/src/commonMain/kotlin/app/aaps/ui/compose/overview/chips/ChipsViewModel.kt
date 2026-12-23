@@ -10,9 +10,12 @@ import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.iob.IobCobCalculator
 import app.aaps.core.interfaces.overview.SensitivityOverview
 import app.aaps.core.interfaces.overview.graph.OverviewDataCache
+import app.aaps.core.interfaces.profile.ProfileFunction
+import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.events.EventShowDialog
+import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.utils.DecimalFormatter
 import app.aaps.core.objects.extensions.round
 import app.aaps.core.ui.CoreUiStrings
@@ -40,6 +43,9 @@ class ChipsViewModel(
     private val sensitivityOverview: SensitivityOverview,
     private val rh: TextResolver,
     private val decimalFormatter: DecimalFormatter,
+    private val profileFunction: ProfileFunction,
+    private val profileUtil: ProfileUtil,
+    private val dateUtil: DateUtil,
     private val rxBus: RxBus
 ) : ViewModel() {
 
@@ -62,7 +68,9 @@ class ChipsViewModel(
         val total = bolusIob.iob + basalIob.basaliob
         IobUiState(
             text = rh.gs(InterfacesStrings.format_insulin_units, total),
-            iobTotal = total
+            iobTotal = total,
+            bolusText = rh.gs(InterfacesStrings.format_insulin_units, bolusIob.iob),
+            basalText = rh.gs(InterfacesStrings.format_insulin_units, basalIob.basaliob)
         )
     }.stateIn(
         scope = viewModelScope,
@@ -121,6 +129,58 @@ class ChipsViewModel(
             hasData = data.hasData
         )
     }
+
+    /**
+     * Running-profile values for the overview profile / basal metric cards. Read from the effective
+     * profile (never hardcoded); refreshed on the same ticker / graph publications as the chips.
+     */
+    val profileCardUiState: StateFlow<ProfileCardUiState> = combine(iobCobTicker, cache.iobGraphFlow, cache.profileFlow) { _, _, _ ->
+        buildProfileCardUiState()
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = ProfileCardUiState()
+    )
+
+    private suspend fun buildProfileCardUiState(): ProfileCardUiState {
+        val profile = profileFunction.getProfile() ?: return ProfileCardUiState()
+        val basalData = iobCobCalculator.getBasalData(profile, dateUtil.now())
+        val basalNow = if (basalData.isTempBasalRunning) basalData.tempBasalAbsolute else basalData.basal
+        val tbrPercent = if (basalData.isTempBasalRunning && basalData.basal > 0.0)
+            rh.gs(CoreUiStrings.formatPercent, basalNow / basalData.basal * 100.0) else ""
+        return ProfileCardUiState(
+            profileName = profileFunction.getOriginalProfileName(),
+            basalText = rh.gs(CoreUiStrings.pump_base_basal_rate, profile.getBasal()),
+            basalNowText = rh.gs(CoreUiStrings.pump_base_basal_rate, basalNow),
+            tbrPercentText = tbrPercent,
+            targetText = profileUtil.fromMgdlToStringWithUnits(profile.getTargetMgdl()),
+            isfText = profileUtil.fromMgdlToStringWithUnits(profile.getIsfMgdl("OverviewProfileCard")),
+            icText = decimalFormatter.to1Decimal(profile.getIc()),
+            diaText = decimalFormatter.to1Decimal(profile.iCfg.dia),
+            hasData = true
+        )
+    }
+
+    /**
+     * Last loop run for the tappable "why" line. Summary is time + SMB (when any); the detail is the
+     * APS result reason verbatim, so the line never invents an explanation.
+     */
+    val loopWhyUiState: StateFlow<LoopWhyUiState> = combine(iobCobTicker, cache.predictionsFlow) { _, _ ->
+        val lastRun = loop.lastRun
+        val result = lastRun?.constraintsProcessed
+        if (lastRun == null || result == null) LoopWhyUiState()
+        else LoopWhyUiState(
+            summary = buildString {
+                append(dateUtil.timeString(lastRun.lastAPSRun))
+                if (result.smb > 0.0) append(" · SMB ").append(rh.gs(InterfacesStrings.format_insulin_units, result.smb))
+            },
+            detail = result.reason
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = LoopWhyUiState()
+    )
 
     fun showIobInfo() {
         viewModelScope.launch {
