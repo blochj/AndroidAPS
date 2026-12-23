@@ -98,6 +98,8 @@ fun OverviewScreenTablet(
     val iobUiState by chipsViewModel.iobUiState.collectAsStateWithLifecycle()
     val cobUiState by chipsViewModel.cobUiState.collectAsStateWithLifecycle()
     val statusState by statusViewModel.uiState.collectAsStateWithLifecycle()
+    val profileCardUiState by chipsViewModel.profileCardUiState.collectAsStateWithLifecycle()
+    val loopWhyUiState by chipsViewModel.loopWhyUiState.collectAsStateWithLifecycle()
 
     var statusExpanded by rememberSaveable { mutableStateOf(true) }
 
@@ -211,6 +213,16 @@ fun OverviewScreenTablet(
                     statusLightsDef = statusLightsDef,
                     expanded = statusExpanded,
                     onExpandedChange = { statusExpanded = it }
+                )
+                OverviewMetricCards(
+                    iobUiState = iobUiState,
+                    cobUiState = cobUiState,
+                    sensitivityUiState = sensitivityUiState,
+                    profileCardUiState = profileCardUiState,
+                    loopWhyUiState = loopWhyUiState,
+                    onNavigate = onNavigate,
+                    onIobChipClick = onIobChipClick,
+                    commandsAllowed = commandsAllowed
                 )
                 // The QuickLaunch toolbar is centred over both columns, so this one needs space at its end too,
                 // like the graphs column has

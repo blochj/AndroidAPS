@@ -98,6 +98,8 @@ fun OverviewScreenStacked(
     val iobUiState by chipsViewModel.iobUiState.collectAsStateWithLifecycle()
     val cobUiState by chipsViewModel.cobUiState.collectAsStateWithLifecycle()
     val statusState by statusViewModel.uiState.collectAsStateWithLifecycle()
+    val profileCardUiState by chipsViewModel.profileCardUiState.collectAsStateWithLifecycle()
+    val loopWhyUiState by chipsViewModel.loopWhyUiState.collectAsStateWithLifecycle()
 
     var statusExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -109,6 +111,18 @@ fun OverviewScreenStacked(
         val pinned = maxHeight >= PINNED_LAYOUT_MIN_HEIGHT
         val scrollState = rememberScrollState()
         val graphs: @Composable () -> Unit = {
+            // Metric cards / why line / large actions scroll with the graphs, so the pinned
+            // BG, chips and status footer stay in view above them.
+            OverviewMetricCards(
+                iobUiState = iobUiState,
+                cobUiState = cobUiState,
+                sensitivityUiState = sensitivityUiState,
+                profileCardUiState = profileCardUiState,
+                loopWhyUiState = loopWhyUiState,
+                onNavigate = onNavigate,
+                onIobChipClick = onIobChipClick,
+                commandsAllowed = commandsAllowed
+            )
             GraphsSection(
                 graphViewModel = graphViewModel, isSimpleMode = isSimpleMode, iobText = iobUiState.text, cobText = cobUiState.text,
                 overlaidBarsHeight = overlaidBarsHeight
