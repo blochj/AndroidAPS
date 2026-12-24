@@ -154,7 +154,8 @@ class ObjectivesViewModel(
                 totalTaskCount = totalCount,
                 progress = if (totalCount > 0) completedCount.toFloat() / totalCount else 0f,
                 learned = tasks.flatMap { it.learned },
-                canStart = state == ObjectiveState.NOT_STARTED
+                canStart = state == ObjectiveState.NOT_STARTED,
+                canSkipWaitingTime = state == ObjectiveState.STARTED && objective.canSkipWaitingTime()
             )
         }
 
@@ -265,6 +266,20 @@ class ObjectivesViewModel(
     private fun showNtpError(message: String) {
         _uiState.value = _uiState.value.copy(ntpVerification = null)
         _snackbarMessage.value = message
+    }
+
+    fun onSkipWaitingTime(objectiveIndex: Int) {
+        val objective = objectivesPlugin.objectives[objectiveIndex]
+        uel.log(
+            action = Action.OBJECTIVES_SKIPPED,
+            source = Sources.Objectives,
+            value = ValueWithUnit.SimpleInt(objectiveIndex + 1)
+        )
+        objective.skipWaitingTime(dateUtil.now())
+        scope.launch {
+            updateState()
+            rxBus.send(EventSWUpdate(false))
+        }
     }
 
     fun onRequestUnstart(objectiveIndex: Int) {

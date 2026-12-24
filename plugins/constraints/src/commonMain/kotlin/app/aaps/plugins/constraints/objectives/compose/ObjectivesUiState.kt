@@ -27,7 +27,8 @@ data class ObjectiveUiItem(
     val totalTaskCount: Int,
     val progress: Float,
     val learned: List<String>,
-    val canStart: Boolean
+    val canStart: Boolean,
+    val canSkipWaitingTime: Boolean = false
 )
 
 enum class ObjectiveState {

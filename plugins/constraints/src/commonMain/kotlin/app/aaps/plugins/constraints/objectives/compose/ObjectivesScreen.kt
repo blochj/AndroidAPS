@@ -71,6 +71,7 @@ fun ObjectivesScreen(
     onReset: () -> Unit,
     onStart: (Int) -> Unit,
     onVerify: (Int) -> Unit,
+    onSkipWaitingTime: (Int) -> Unit,
     onRequestUnstart: (Int) -> Unit,
     onUnfinish: (Int) -> Unit,
     onShowLearned: (Int) -> Unit,
@@ -115,6 +116,7 @@ fun ObjectivesScreen(
                     isFakeMode = state.isFakeMode,
                     onStart = { onStart(objective.index) },
                     onVerify = { onVerify(objective.index) },
+                    onSkipWaitingTime = { onSkipWaitingTime(objective.index) },
                     onRequestUnstart = { onRequestUnstart(objective.index) },
                     onUnfinish = { onUnfinish(objective.index) },
                     onShowLearned = { onShowLearned(objective.index) },
@@ -174,6 +176,7 @@ private fun ObjectiveTimelineItem(
     isFakeMode: Boolean,
     onStart: () -> Unit,
     onVerify: () -> Unit,
+    onSkipWaitingTime: () -> Unit,
     onRequestUnstart: () -> Unit,
     onUnfinish: () -> Unit,
     onShowLearned: () -> Unit,
@@ -234,6 +237,7 @@ private fun ObjectiveTimelineItem(
                     objective = objective,
                     isFakeMode = isFakeMode,
                     onVerify = onVerify,
+                    onSkipWaitingTime = onSkipWaitingTime,
                     onRequestUnstart = onRequestUnstart,
                     onOpenExam = onOpenExam,
                     onInvokeUITask = onInvokeUITask
@@ -417,6 +421,7 @@ private fun ActiveObjectiveContent(
     objective: ObjectiveUiItem,
     isFakeMode: Boolean,
     onVerify: () -> Unit,
+    onSkipWaitingTime: () -> Unit,
     onRequestUnstart: () -> Unit,
     onOpenExam: (taskIndex: Int) -> Unit,
     onInvokeUITask: (taskIndex: Int) -> Unit
@@ -491,6 +496,21 @@ private fun ActiveObjectiveContent(
                             text = "${objective.completedTaskCount}/${objective.totalTaskCount}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // Skip waiting time: only while a minimum-duration task is still running.
+                // The other tasks stay required, and Verify still has to be tapped afterwards.
+                if (objective.canSkipWaitingTime) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = onSkipWaitingTime,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(ConstraintsStrings.objectives_button_skip_waiting_time),
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
