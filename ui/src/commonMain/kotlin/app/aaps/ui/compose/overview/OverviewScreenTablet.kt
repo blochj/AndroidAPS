@@ -100,6 +100,8 @@ fun OverviewScreenTablet(
     val statusState by statusViewModel.uiState.collectAsStateWithLifecycle()
     val profileCardUiState by chipsViewModel.profileCardUiState.collectAsStateWithLifecycle()
     val loopWhyUiState by chipsViewModel.loopWhyUiState.collectAsStateWithLifecycle()
+    val extraPillsUiState by chipsViewModel.extraPillsUiState.collectAsStateWithLifecycle()
+    val pillContents by chipsViewModel.pillContents.collectAsStateWithLifecycle()
 
     var statusExpanded by rememberSaveable { mutableStateOf(true) }
 
@@ -164,24 +166,7 @@ fun OverviewScreenTablet(
                             runningModeProgress = runningModeProgress,
                             runningModeSceneManaged = runningModeSceneManaged,
                             smbEnabled = smbEnabled,
-                            profileName = profileName,
-                            isProfileModified = isProfileModified,
-                            profileProgress = profileProgress,
-                            profileSceneManaged = profileSceneManaged,
-                            tempTargetText = tempTargetText,
-                            tempTargetState = tempTargetState,
-                            tempTargetProgress = tempTargetProgress,
-                            tempTargetReason = tempTargetReason,
-                            tempTargetSceneManaged = tempTargetSceneManaged,
-                            tbrState = tbrState,
-                            tbrText = tbrText,
-                            tbrProgress = tbrProgress,
-                            iobUiState = iobUiState,
-                            cobUiState = cobUiState,
-                            sensitivityUiState = sensitivityUiState,
                             onNavigate = onNavigate,
-                            onTbrChipClick = onTbrChipClick,
-                            onIobChipClick = onIobChipClick,
                             commandsAllowed = commandsAllowed
                         )
                     }
@@ -219,9 +204,20 @@ fun OverviewScreenTablet(
                     cobUiState = cobUiState,
                     sensitivityUiState = sensitivityUiState,
                     profileCardUiState = profileCardUiState,
+                    extraPillsUiState = extraPillsUiState,
+                    pillContents = pillContents,
+                    statusState = statusState,
+                    profileName = profileName,
+                    profileProgress = profileProgress,
+                    tempTargetText = tempTargetText,
+                    tempTargetProgress = tempTargetProgress,
                     loopWhyUiState = loopWhyUiState,
                     onNavigate = onNavigate,
                     onIobChipClick = onIobChipClick,
+                    onTbrChipClick = onTbrChipClick,
+                    onMovePill = chipsViewModel::movePill,
+                    onReplacePill = chipsViewModel::replacePill,
+                    onResetPills = chipsViewModel::resetPills,
                     commandsAllowed = commandsAllowed
                 )
                 // The QuickLaunch toolbar is centred over both columns, so this one needs space at its end too,
