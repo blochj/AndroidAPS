@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import app.aaps.core.data.model.RM
 import app.aaps.core.interfaces.overview.graph.TbrState
@@ -43,9 +44,10 @@ private const val WIDE = "w1280dp-h800dp"
  * All three take the same view model set, so they are fed one [OverviewViewModelFixture] and exactly
  * the same data - which is what lets a difference these tests find be attributed to the layout
  * rather than to the fixture. What is pinned is what a user would notice if the three drifted apart:
- *  - the status card starts **collapsed** in the stacked (phone portrait) layout and **expanded** in
- *    the two wide ones. Collapsed shows an "expand" affordance and no heading; expanded shows the
- *    "Status" heading and a "collapse" affordance.
+ *  - the status starts **collapsed** in the stacked (phone portrait) layout and **expanded** in
+ *    the two wide ones. In stacked the summary lives in the header block beside the BG circle
+ *    (UI-Jona v4) and tapping it expands the full status card; expanded shows the "Status"
+ *    heading and a "collapse" affordance.
  *  - only the tablet layout carries a [LargeClock], the night display of clock and BG. The split layout
  *    (lower than 600 dp) and the stacked one do not: there it took height the screen does not have.
  *  - the tablet layout hides the BG circle's "time ago" line, because its clock already carries one.
@@ -217,12 +219,20 @@ class OverviewScreenVariantsTest {
     // ---------------------------------------------------------------- status card
 
     @Test
-    fun `stacked layout starts with the status card collapsed`() {
+    fun `stacked layout starts with the status collapsed into the header`() {
         setScreen(Variant.STACKED)
 
-        compose.onNodeWithContentDescription(expandLabel).assertIsDisplayed()
+        // No status card or expand affordance; the reservoir summary is in the header block.
+        compose.onNodeWithContentDescription(expandLabel).assertDoesNotExist()
         compose.onNodeWithText(statusHeading).assertDoesNotExist()
         compose.onNodeWithContentDescription(collapseLabel).assertDoesNotExist()
+        val reservoirLabel = context.getString(app.aaps.core.ui.R.string.reservoir_label)
+        compose.onNodeWithText(reservoirLabel, substring = true).assertIsDisplayed()
+
+        // Tapping the header status expands the full status card.
+        compose.onNodeWithText(reservoirLabel, substring = true).performClick()
+        compose.onNodeWithText(statusHeading).assertIsDisplayed()
+        compose.onNodeWithContentDescription(collapseLabel).assertIsDisplayed()
     }
 
     @Test

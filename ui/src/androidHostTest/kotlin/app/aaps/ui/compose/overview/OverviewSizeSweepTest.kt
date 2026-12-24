@@ -106,8 +106,9 @@ class OverviewSizeSweepTest {
 
     @Test
     fun `the expanded status rows fit at any window size`() {
-        // The stacked layout starts with the status card collapsed, the wide ones expanded. This opens
-        // it everywhere, so the rows are checked at phone widths too.
+        // The wide layouts start with the status card expanded; this opens it there. The stacked
+        // layout has no expand affordance any more (the summary is in the header, UI-Jona v4),
+        // so there the collapsed header is what gets checked.
         assertNoProblems(sweep(expandStatus = true))
     }
 
