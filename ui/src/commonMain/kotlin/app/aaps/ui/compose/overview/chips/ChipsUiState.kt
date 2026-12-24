@@ -16,7 +16,11 @@ data class IobUiState(
     /** Bolus part of IOB, formatted with units, for the metric card split */
     val bolusText: String = "",
     /** Basal (temp basal / extended) part of IOB, formatted with units */
-    val basalText: String = ""
+    val basalText: String = "",
+    /** Bolus part without units, for the one-line card detail ("Bolus 0.00 · Basal 0.56") */
+    val bolusShortText: String = "",
+    /** Basal part without units, for the one-line card detail */
+    val basalShortText: String = ""
 )
 
 @Immutable
@@ -59,6 +63,18 @@ data class ProfileCardUiState(
     val diaText: String = "",
     /** Running profile switch percentage, e.g. "110%", empty when unknown */
     val profilePercentText: String = "",
+    /** Basal actually running now without units, e.g. "1.02", for the compact card */
+    val basalNowShortText: String = "",
+    /** Target value without units (temp target when one runs, else profile target), e.g. "5.5" */
+    val targetShortText: String = "",
+    /** Glucose unit for the target detail line, e.g. "mmol/L" */
+    val targetUnitText: String = "",
+    /** Remaining temp target time, e.g. "42m", empty when no finite temp target runs */
+    val tempTargetRemainingText: String = "",
+    /** ISF without units, e.g. "5.0", for the sensitivity card detail */
+    val isfShortText: String = "",
+    /** Remaining timed profile switch time, e.g. "2h15m", empty when permanent */
+    val profileRemainingText: String = "",
     val hasData: Boolean = false
 )
 

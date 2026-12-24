@@ -3,6 +3,7 @@ package app.aaps.ui.compose.overview.chips
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.aaps.core.data.model.GlucoseUnit
 import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.aps.Loop
 import app.aaps.core.interfaces.configuration.Config
@@ -75,7 +76,9 @@ class ChipsViewModel(
             text = rh.gs(InterfacesStrings.format_insulin_units, total),
             iobTotal = total,
             bolusText = rh.gs(InterfacesStrings.format_insulin_units, bolusIob.iob),
-            basalText = rh.gs(InterfacesStrings.format_insulin_units, basalIob.basaliob)
+            basalText = rh.gs(InterfacesStrings.format_insulin_units, basalIob.basaliob),
+            bolusShortText = decimalFormatter.to2Decimal(bolusIob.iob),
+            basalShortText = decimalFormatter.to2Decimal(basalIob.basaliob)
         )
     }.stateIn(
         scope = viewModelScope,
@@ -148,15 +151,33 @@ class ChipsViewModel(
      * Running-profile values for the overview profile / basal metric cards. Read from the effective
      * profile (never hardcoded); refreshed on the same ticker / graph publications as the chips.
      */
-    val profileCardUiState: StateFlow<ProfileCardUiState> = combine(iobCobTicker, cache.iobGraphFlow, cache.profileFlow) { _, _, profileData ->
-        buildProfileCardUiState(profileData?.percentage)
+    val profileCardUiState: StateFlow<ProfileCardUiState> = combine(
+        iobCobTicker, cache.iobGraphFlow, cache.profileFlow, cache.tempTargetFlow
+    ) { _, _, profileData, tempTargetData ->
+        val now = dateUtil.now()
+        buildProfileCardUiState(
+            profilePercentage = profileData?.percentage,
+            profileRemainingText = profileData
+                ?.takeIf { it.duration > 0 && it.timestamp + it.duration > now }
+                ?.let { dateUtil.untilString(it.timestamp + it.duration, rh, withParentheses = false) } ?: "",
+            // targetRangeText is always the current target: temp target, APS-adjusted, or profile
+            tempTargetShortText = tempTargetData?.targetRangeText ?: "",
+            tempTargetRemainingText = tempTargetData
+                ?.takeIf { it.duration > 0 && it.timestamp + it.duration > now }
+                ?.let { dateUtil.untilString(it.timestamp + it.duration, rh, withParentheses = false) } ?: ""
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = ProfileCardUiState()
     )
 
-    private suspend fun buildProfileCardUiState(profilePercentage: Int?): ProfileCardUiState {
+    private suspend fun buildProfileCardUiState(
+        profilePercentage: Int?,
+        profileRemainingText: String = "",
+        tempTargetShortText: String = "",
+        tempTargetRemainingText: String = ""
+    ): ProfileCardUiState {
         val profile = profileFunction.getProfile() ?: return ProfileCardUiState()
         val basalData = iobCobCalculator.getBasalData(profile, dateUtil.now())
         val basalNow = if (basalData.isTempBasalRunning) basalData.tempBasalAbsolute else basalData.basal
@@ -172,6 +193,16 @@ class ChipsViewModel(
             icText = decimalFormatter.to1Decimal(profile.getIc()),
             diaText = decimalFormatter.to1Decimal(profile.iCfg.dia),
             profilePercentText = profilePercentage?.let { rh.gs(CoreUiStrings.formatPercent, it.toDouble()) } ?: "",
+            basalNowShortText = decimalFormatter.to2Decimal(basalNow),
+            targetShortText = tempTargetShortText.ifEmpty {
+                profileUtil.fromMgdlToStringInUnits(profile.getTargetMgdl())
+            },
+            targetUnitText = rh.gs(
+                if (profileUtil.units == GlucoseUnit.MMOL) CoreUiStrings.mmol else CoreUiStrings.mgdl
+            ),
+            tempTargetRemainingText = tempTargetRemainingText,
+            isfShortText = profileUtil.fromMgdlToStringInUnits(profile.getIsfMgdl("OverviewProfileCard")),
+            profileRemainingText = profileRemainingText,
             hasData = true
         )
     }
