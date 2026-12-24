@@ -154,6 +154,15 @@ private val FIRST_GRAPH_PULL_UP = 16.dp
  */
 private val GRAPH_OVERLAP = 5.dp
 
+/** Treatment belt height in the fit layout, instead of the usual 48 dp. */
+private val FIT_BELT_HEIGHT = 32.dp
+
+/**
+ * Space at the end of the fit layout: the floating QuickLaunch toolbar (48 dp) plus its 8 dp
+ * margin above the bottom bar, so the last graph is never hidden under it.
+ */
+private val FIT_END_SPACER = 56.dp
+
 /**
  * Draws the content [amount] higher and makes it take [amount] less height, so everything below it moves up
  * too. Modifier.offset only moves the drawing and leaves the space empty.
@@ -164,6 +173,40 @@ private fun Modifier.pullUp(amount: Dp): Modifier = layout { measurable, constra
     layout(placeable.width, (placeable.height - pull).coerceAtLeast(0)) {
         placeable.place(0, -pull)
     }
+}
+
+/** Shortest BG graph in the fit layout; below this the curve and its labels stop being readable. */
+internal const val FIT_MIN_BG_HEIGHT_DP = 110
+
+/** Shortest graph below BG in the fit layout. */
+internal const val FIT_MIN_SECONDARY_HEIGHT_DP = 44
+
+/**
+ * Graph heights (BG first, then the graphs below it) scaled to fit [availableDp] in total.
+ *
+ * The configured heights are the proportions and the cap: on a tall window nothing grows past
+ * what the user set, on a short one every graph shrinks by the same factor, down to the floors
+ * above. If even the floors do not fit, the floors win and the section is taller than
+ * [availableDp] — the caller only asks for a fit when there is room for them.
+ */
+internal fun fitGraphHeights(availableDp: Int, configuredDp: List<Int>): List<Int> {
+    if (configuredDp.isEmpty()) return emptyList()
+    val floors = configuredDp.mapIndexed { index, _ ->
+        if (index == 0) FIT_MIN_BG_HEIGHT_DP else FIT_MIN_SECONDARY_HEIGHT_DP
+    }
+    val total = configuredDp.sum()
+    if (availableDp >= total) return configuredDp
+    if (availableDp <= floors.sum()) return floors
+    val scale = availableDp.toFloat() / total
+    val scaled = configuredDp.mapIndexed { index, height ->
+        (height * scale).toInt().coerceAtLeast(floors[index])
+    }
+    // Floors can push the sum over the available height; take the excess off the BG graph,
+    // which has the most room to give, but never below its floor.
+    val excess = scaled.sum() - availableDp
+    if (excess <= 0) return scaled
+    val bg = (scaled[0] - excess).coerceAtLeast(FIT_MIN_BG_HEIGHT_DP)
+    return listOf(bg) + scaled.drop(1)
 }
 
 /** Which way a predicted curve is travelling, which decides the sentence spoken for it. */
@@ -227,12 +270,35 @@ fun GraphsSection(
     iobText: String? = null,
     cobText: String? = null,
     /** Height of the bars drawn over the end of this section (the overview's preview mode), added to the space at its end. */
-    overlaidBarsHeight: Dp = 0.dp
+    overlaidBarsHeight: Dp = 0.dp,
+    /**
+     * Fit the whole section into this height instead of using the configured graph heights
+     * (stacked Home, UI-Jona v4): the graphs scale down proportionally so all of them are
+     * visible without scrolling, the treatment belt is shorter, and "Add graph" becomes a small
+     * overlay button instead of a row. Null keeps the configured heights and scrolling.
+     */
+    fitToHeight: Dp? = null
 ) {
     val dateUtil = LocalDateUtil.current
     val savedGraphConfig by graphViewModel.graphConfigFlow.collectAsStateWithLifecycle()
     // In simple mode: fixed layout (BG, IOB, COB — no overlays, no editing)
     val graphConfig = if (isSimpleMode) SIMPLE_MODE_CONFIG else savedGraphConfig
+
+    // Fit layout heights. The section's own overhead in fit mode: vertical padding 16 dp, the
+    // shorter belt, and the end spacer that keeps the last graph clear of the floating toolbar.
+    // The pull-ups below give some of it back. The configured secondary heights include the
+    // removed time labels, so they are the drawn height plus REMOVED_TIME_LABELS_HEIGHT.
+    val fitHeights: List<Int>? = fitToHeight?.let { fit ->
+        val pullUpTotal = FIRST_GRAPH_PULL_UP.value +
+            GRAPH_OVERLAP.value * (graphConfig.secondaryGraphs.size - 1).coerceAtLeast(0)
+        val available = fit.value - 16f - FIT_BELT_HEIGHT.value -
+            (FIT_END_SPACER.value + overlaidBarsHeight.value) + pullUpTotal
+        fitGraphHeights(
+            availableDp = available.toInt(),
+            configuredDp = listOf(graphConfig.bgHeight) +
+                graphConfig.secondaryGraphs.map { it.height - REMOVED_TIME_LABELS_HEIGHT.value.toInt() }
+        )
+    }
 
     // Zoom.x(...) allocates a fresh (non-equal, unmemoized) lambda instance on every call.
     // rememberVicoZoomState's underlying rememberSaveable is keyed on initialZoom/minZoom/maxZoom
@@ -483,6 +549,7 @@ fun GraphsSection(
                 derivedTimeRange = derivedTimeRange,
                 nowTimestamp = nowTimestamp,
                 onVisibleRangeChanged = { beltVisibleRange = it },
+                height = if (fitHeights != null) FIT_BELT_HEIGHT else 48.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphInspectTouch(inspect)
@@ -557,6 +624,11 @@ fun GraphsSection(
             if (predictionSentences.isEmpty()) null
             else stringResource(UiStrings.a11y_predictions, predictionSentences.joinToString(" "))
 
+        // Declared here, not at the add button below: in the fit layout the add button is an
+        // overlay on the BG graph, so its state must exist before that graph is composed.
+        val canAddGraph = !isSimpleMode && activeCount < GraphConfig.MAX_SECONDARY_GRAPHS
+        var showAddSheet by remember { mutableStateOf(false) }
+
         LeftToRight {
             Box(
                 modifier = Modifier
@@ -574,7 +646,7 @@ fun GraphsSection(
                     inspect = inspect,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(graphConfig.bgHeight.dp)
+                        .height((fitHeights?.firstOrNull() ?: graphConfig.bgHeight).dp)
                         .onScrollOrZoomGesture(graphViewModel::onGraphInteraction)
                         .then(
                             // Merging, not a bare semantics block: a described node is reached by linear
@@ -590,13 +662,30 @@ fun GraphsSection(
                         )
                 )
                 if (!isSimpleMode) {
-                    GraphEditButton(
-                        onClick = { editingBgOverlays = true },
-                        graphName = stringResource(CoreUiStrings.glucose),
+                    Row(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(end = 4.dp, top = 2.dp)
-                    )
+                    ) {
+                        // Fit layout has no room for the "Add graph" row below the graphs, so
+                        // adding a graph lives here, next to the BG graph's edit pencil.
+                        if (fitHeights != null && canAddGraph) {
+                            IconButton(
+                                onClick = { showAddSheet = true },
+                                modifier = Modifier.size(GRAPH_EDIT_BUTTON_SIZE)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Add,
+                                    contentDescription = stringResource(CoreUiStrings.graph_add),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        GraphEditButton(
+                            onClick = { editingBgOverlays = true },
+                            graphName = stringResource(CoreUiStrings.glucose)
+                        )
+                    }
                 }
                 // Own composable, so a finger move does not recompose this section
                 GraphInspectOverlay(
@@ -661,7 +750,10 @@ fun GraphsSection(
                         nowTimestamp = nowTimestamp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(secondary.height.dp - REMOVED_TIME_LABELS_HEIGHT)
+                            .height(
+                                fitHeights?.getOrNull(i + 1)?.dp
+                                    ?: (secondary.height.dp - REMOVED_TIME_LABELS_HEIGHT)
+                            )
                     )
                     GraphNameRow(
                         name = seriesListLabel(secondary.series),
@@ -719,18 +811,19 @@ fun GraphsSection(
         }
         // Add graph button. In simple mode, or with all graphs added, it stays as an invisible placeholder: its height
         // is part of the space below the last graph, and the spacer alone is lower than the QuickLaunch toolbar.
-        val canAddGraph = !isSimpleMode && activeCount < GraphConfig.MAX_SECONDARY_GRAPHS
-        var showAddSheet by remember { mutableStateOf(false) }
-        TextButton(
-            onClick = { showAddSheet = true },
-            enabled = canAddGraph,
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (canAddGraph) Modifier else Modifier.alpha(0f).clearAndSetSemantics {})
-        ) {
-            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(CoreUiStrings.graph_add), style = MaterialTheme.typography.labelMedium)
+        // In the fit layout there is no row: the overlay "+" on the BG graph opens the same sheet.
+        if (fitHeights == null) {
+            TextButton(
+                onClick = { showAddSheet = true },
+                enabled = canAddGraph,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (canAddGraph) Modifier else Modifier.alpha(0f).clearAndSetSemantics {})
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(CoreUiStrings.graph_add), style = MaterialTheme.typography.labelMedium)
+            }
         }
         if (canAddGraph && showAddSheet) {
             var newGraphSeries by remember { mutableStateOf(emptyList<SeriesType>()) }
@@ -764,7 +857,11 @@ fun GraphsSection(
             )
         }
         // Spacer so the last graph / Add button isn't covered by QuickLaunch toolbar
-        Spacer(Modifier.height(48.dp + overlaidBarsHeight))
+        Spacer(
+            Modifier.height(
+                (if (fitHeights != null) FIT_END_SPACER else 48.dp) + overlaidBarsHeight
+            )
+        )
     }
 }
 

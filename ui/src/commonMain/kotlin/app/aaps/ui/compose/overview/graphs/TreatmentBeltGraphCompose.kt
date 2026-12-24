@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -122,6 +123,8 @@ fun TreatmentBeltGraphCompose(
      * decoration on BG's own chart broke its pinch-zoom.
      */
     onVisibleRangeChanged: ((Pair<Double, Double>?) -> Unit)? = null,
+    /** Belt height; the stacked Home fit layout passes a shorter belt to leave the graphs room. */
+    height: Dp = 48.dp,
     modifier: Modifier = Modifier
 ) {
     val dateUtil = LocalDateUtil.current
@@ -424,7 +427,7 @@ fun TreatmentBeltGraphCompose(
         modelProducer = modelProducer,
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp),
+            .height(height),
         scrollState = scrollState,
         zoomState = zoomState
     )
