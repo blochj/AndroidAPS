@@ -75,6 +75,9 @@ enum class StringNonKey(
     QuickLaunchActions(key = "quick_launch_actions", defaultValue = "[{\"type\":\"wizard\"},{\"type\":\"quick_launch_config\"}]"),
     InsulinConfiguration("insulin_configuration", "{}", sync = SyncSpec(SyncChannel.Cold, SyncDirection.Bidirectional)),
     ComposeGraphConfig("compose_graphconfig", ""),
+    // Overview pill/card order and content (UI-Jona v2), comma-separated PillContent names.
+    // Per-device layout like the graph config; empty means the default order.
+    OverviewPillConfig(key = "overview_pill_config", defaultValue = "", exportable = false),
     // The tab the Statistics screen opens on: the last one used (per-device UI state, not a user-facing preference)
     StatsTab(key = "stats_tab", defaultValue = "", exportable = false),
     // The last searches made in the overview search bar, newest first, as a JSON array of strings.
