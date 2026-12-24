@@ -87,6 +87,9 @@ internal class ChipsViewModelTest {
 
     @Test
     fun `pill config defaults, moves, replaces with swap, and persists`() {
+        // IOB left, COB right by default (UI-Jona v4 mockup)
+        assertThat(DEFAULT_PILL_CONTENTS.take(2))
+            .containsExactly(PillContent.IOB, PillContent.COB).inOrder()
         assertThat(sut.pillContents.value).containsExactlyElementsIn(DEFAULT_PILL_CONTENTS).inOrder()
         sut.movePill(0, 1)
         assertThat(sut.pillContents.value.take(2)).containsExactly(PillContent.COB, PillContent.IOB).inOrder()
