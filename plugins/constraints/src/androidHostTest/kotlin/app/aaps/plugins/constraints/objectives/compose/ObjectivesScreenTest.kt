@@ -34,6 +34,7 @@ class ObjectivesScreenTest {
     private lateinit var unstartLabel: String
     private lateinit var unfinishLabel: String
     private lateinit var hintLabel: String
+    private lateinit var skipWaitingTimeLabel: String
 
     @Before
     fun setUp() {
@@ -48,6 +49,7 @@ class ObjectivesScreenTest {
         unstartLabel = ctx.getString(ConstraintsStringIds.idOf("objectives_button_unstart")!!)
         unfinishLabel = ctx.getString(ConstraintsStringIds.idOf("objectives_button_unfinish")!!)
         hintLabel = ctx.getString(ConstraintsStringIds.idOf("objectives_show_hint")!!)
+        skipWaitingTimeLabel = ctx.getString(ConstraintsStringIds.idOf("objectives_button_skip_waiting_time")!!)
     }
 
     private fun objective(
@@ -61,7 +63,8 @@ class ObjectivesScreenTest {
         completedTaskCount: Int = 0,
         totalTaskCount: Int = 0,
         progress: Float = 0f,
-        learned: List<String> = emptyList()
+        learned: List<String> = emptyList(),
+        canSkipWaitingTime: Boolean = false
     ) = ObjectiveUiItem(
         index = index,
         number = index + 1,
@@ -75,7 +78,8 @@ class ObjectivesScreenTest {
         totalTaskCount = totalTaskCount,
         progress = progress,
         learned = learned,
-        canStart = state == ObjectiveState.NOT_STARTED
+        canStart = state == ObjectiveState.NOT_STARTED,
+        canSkipWaitingTime = canSkipWaitingTime
     )
 
     private fun task(
@@ -98,7 +102,8 @@ class ObjectivesScreenTest {
     private fun setContent(
         state: ObjectivesUiState,
         onOpenExam: (Int, Int) -> Unit = { _, _ -> },
-        onInvokeUITask: (Int, Int) -> Unit = { _, _ -> }
+        onInvokeUITask: (Int, Int) -> Unit = { _, _ -> },
+        onSkipWaitingTime: (Int) -> Unit = {}
     ) {
         compose.setContent {
             MaterialTheme {
@@ -108,6 +113,7 @@ class ObjectivesScreenTest {
                     onReset = {},
                     onStart = {},
                     onVerify = {},
+                    onSkipWaitingTime = onSkipWaitingTime,
                     onRequestUnstart = {},
                     onUnfinish = {},
                     onShowLearned = {},
@@ -282,6 +288,47 @@ class ObjectivesScreenTest {
         )
 
         compose.onNodeWithText(verifyLabel).assertIsEnabled()
+    }
+
+    @Test
+    fun startedObjective_withWaitingTime_showsSkipButtonAndRoutesClick() {
+        var skippedIndex: Int? = null
+        setContent(
+            state = ObjectivesUiState(
+                objectives = listOf(
+                    objective(
+                        index = 3,
+                        state = ObjectiveState.STARTED,
+                        title = "Objective 4",
+                        tasks = listOf(task(index = 0, name = "Time elapsed", type = TaskType.DURATION)),
+                        canSkipWaitingTime = true
+                    )
+                )
+            ),
+            onSkipWaitingTime = { skippedIndex = it }
+        )
+
+        compose.onNodeWithText(skipWaitingTimeLabel).assertIsDisplayed().performClick()
+        assertThat(skippedIndex).isEqualTo(3)
+    }
+
+    @Test
+    fun startedObjective_withoutWaitingTime_hidesSkipButton() {
+        setContent(
+            ObjectivesUiState(
+                objectives = listOf(
+                    objective(
+                        index = 0,
+                        state = ObjectiveState.STARTED,
+                        title = "Objective 1",
+                        tasks = listOf(task(index = 0, name = "Task A")),
+                        canSkipWaitingTime = false
+                    )
+                )
+            )
+        )
+
+        compose.onNodeWithText(skipWaitingTimeLabel).assertDoesNotExist()
     }
 
     @Test

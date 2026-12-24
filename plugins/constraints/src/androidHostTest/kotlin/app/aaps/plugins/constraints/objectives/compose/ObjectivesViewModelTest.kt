@@ -11,6 +11,7 @@ import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.plugins.constraints.objectives.ObjectivesPlugin
 import app.aaps.plugins.constraints.objectives.SntpClient
 import app.aaps.plugins.constraints.objectives.events.EventObjectivesUpdateGui
+import app.aaps.plugins.constraints.objectives.objectives.Objective
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mock
 import org.mockito.MockitoAnnotations
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -89,6 +91,17 @@ internal class ObjectivesViewModelTest {
 
         sut.onDismissUnstartDialog()
         assertThat(sut.uiState.value.confirmUnstartDialog).isNull()
+    }
+
+    @Test
+    fun `onSkipWaitingTime skips the waiting time of that objective`() {
+        val objective: Objective = mock()
+        whenever(objectivesPlugin.objectives).thenReturn(listOf(objective))
+        whenever(dateUtil.now()).thenReturn(123_456L)
+
+        sut.onSkipWaitingTime(0)
+
+        verify(objective).skipWaitingTime(123_456L)
     }
 
     @Test
