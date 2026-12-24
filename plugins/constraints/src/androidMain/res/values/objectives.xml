@@ -2,6 +2,7 @@
 <resources>
     <string name="objectives_button_start">Start</string>
     <string name="objectives_button_verify">Verify</string>
+    <string name="objectives_button_skip_waiting_time">Skip waiting time</string>
     <string name="nth_objective">%1$d. Objective</string>
     <string name="objectivenotstarted">Objective %1$d not started</string>
     <string name="objectivenotfinished">Objective %1$d not finished</string>
