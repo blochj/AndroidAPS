@@ -42,15 +42,32 @@ class GraphConfigRepositoryImplTest {
     }
 
     @Test
-    fun `an app used before with nothing saved keeps the graphs it showed until now`() {
-        // Most users never opened the graph editor, so nothing is saved for them
+    fun `nothing saved gives the default graphs below BG`() {
+        // Chart 1 is BG with basal overlaid; below it IOB/COB, -BGI/DEV, Sensitivity
+        val expected = listOf(
+            SecondaryGraph(listOf(SeriesType.IOB, SeriesType.COB)),
+            SecondaryGraph(listOf(SeriesType.BGI, SeriesType.DEVIATIONS)),
+            SecondaryGraph(listOf(SeriesType.SENSITIVITY))
+        )
         assertThat(GraphConfigRepositoryImpl.blankConfig(usedBefore = true).secondaryGraphs)
-            .containsExactly(iobGraphWithActivity, SecondaryGraph(listOf(SeriesType.COB))).inOrder()
+            .containsExactlyElementsIn(expected).inOrder()
+        assertThat(GraphConfigRepositoryImpl.blankConfig(usedBefore = false).secondaryGraphs)
+            .containsExactlyElementsIn(expected).inOrder()
     }
 
     @Test
-    fun `a new install with nothing saved has no graph below BG`() {
-        assertThat(GraphConfigRepositoryImpl.blankConfig(usedBefore = false)).isEqualTo(GraphConfig())
+    fun `an untouched previous default moves to the new default, a custom config is kept`() {
+        val previousDefault = """{"version":3,"secondaryGraphs":[{"series":["IOB","ACTIVITY"]},{"series":["COB"]}]}"""
+        assertThat(GraphConfigRepositoryImpl.fromJson(previousDefault).secondaryGraphs)
+            .containsExactly(
+                SecondaryGraph(listOf(SeriesType.IOB, SeriesType.COB)),
+                SecondaryGraph(listOf(SeriesType.BGI, SeriesType.DEVIATIONS)),
+                SecondaryGraph(listOf(SeriesType.SENSITIVITY))
+            ).inOrder()
+
+        val custom = """{"version":3,"secondaryGraphs":[{"series":["STEPS"]}]}"""
+        assertThat(GraphConfigRepositoryImpl.fromJson(custom).secondaryGraphs)
+            .containsExactly(SecondaryGraph(listOf(SeriesType.STEPS)))
     }
 
     @Test
@@ -60,9 +77,10 @@ class GraphConfigRepositoryImplTest {
 
         val restored = GraphConfigRepositoryImpl.fromJson(legacy)
 
-        assertThat(restored.secondaryGraphs).hasSize(2)
-        assertThat(restored.secondaryGraphs[1].series).containsExactly(SeriesType.COB)
-        assertThat(restored.secondaryGraphs[1].height).isEqualTo(GraphConfig.DEFAULT_GRAPH_HEIGHT_DP)
+        // The legacy shape reads as the previous default, which version 4 moves to the new default
+        assertThat(restored.secondaryGraphs).hasSize(3)
+        assertThat(restored.secondaryGraphs[0].series).containsExactly(SeriesType.IOB, SeriesType.COB).inOrder()
+        assertThat(restored.secondaryGraphs[0].height).isEqualTo(GraphConfig.DEFAULT_GRAPH_HEIGHT_DP)
     }
 
     @Test
@@ -104,7 +122,11 @@ class GraphConfigRepositoryImplTest {
         // Before the fixed IOB graph, IOB could be in a configurable graph; the migration adds its own.
         val restored = GraphConfigRepositoryImpl.fromJson("""{"version":2,"secondaryGraphs":[{"series":["IOB","COB"]},{"series":["IOB"]}]}""")
 
-        assertThat(restored.secondaryGraphs).containsExactly(iobGraphWithActivity, SecondaryGraph(listOf(SeriesType.COB))).inOrder()
+        assertThat(restored.secondaryGraphs).containsExactly(
+            SecondaryGraph(listOf(SeriesType.IOB, SeriesType.COB)),
+            SecondaryGraph(listOf(SeriesType.BGI, SeriesType.DEVIATIONS)),
+            SecondaryGraph(listOf(SeriesType.SENSITIVITY))
+        ).inOrder()
     }
 
     @Test
