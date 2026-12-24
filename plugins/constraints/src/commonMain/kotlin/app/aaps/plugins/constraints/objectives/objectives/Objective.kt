@@ -64,6 +64,27 @@ abstract class Objective(
     val isStarted: Boolean
         get() = startedOn != 0L
 
+    /** A started, unaccomplished objective whose minimum-duration (waiting time) task is still running. */
+    suspend fun canSkipWaitingTime(): Boolean =
+        isStarted && !isAccomplished && tasks.filterIsInstance<MinimumDurationTask>()
+            .any { !it.shouldBeIgnored() && !it.isCompleted() }
+
+    /**
+     * Skips the waiting time only: backdates [startedOn] so every minimum-duration task is complete,
+     * including against the NTP true time Verify checks. The extra 3 hours is the same clock-skew
+     * tolerance [accomplishedOn] already allows, so a device clock running ahead of NTP cannot undo
+     * the skip; progress still reads e.g. "7 d / 7 d". Other tasks are untouched, and unstarting or
+     * resetting the objective clears the skip with the start date.
+     */
+    fun skipWaitingTime(now: Long) {
+        if (!isStarted || isAccomplished) return
+        val longestWait = tasks.filterIsInstance<MinimumDurationTask>()
+            .filter { !it.shouldBeIgnored() }
+            .maxOfOrNull { it.minimumDuration } ?: return
+        val skippedStart = now - longestWait - T.hours(3).msecs()
+        if (skippedStart < startedOn) startedOn = skippedStart
+    }
+
     abstract inner class Task(var objective: Objective, val task: TextRef) {
 
         var hints = ArrayList<Hint>()
@@ -89,7 +110,7 @@ abstract class Objective(
         open fun shouldBeIgnored(): Boolean = false
     }
 
-    inner class MinimumDurationTask internal constructor(objective: Objective, private val minimumDuration: Long) : Task(objective, ConstraintsStrings.time_elapsed) {
+    inner class MinimumDurationTask internal constructor(objective: Objective, internal val minimumDuration: Long) : Task(objective, ConstraintsStrings.time_elapsed) {
 
         override suspend fun isCompleted(): Boolean =
             objective.isStarted && Clock.System.now().toEpochMilliseconds() - objective.startedOn >= minimumDuration
