@@ -23,7 +23,9 @@ data class IobUiState(
 data class CobUiState(
     val text: String = "",
     val carbsReq: Int = 0,
-    val cobValue: Double = 0.0
+    val cobValue: Double = 0.0,
+    /** Remaining absorption time from the COB graph decay, e.g. "40m", empty when unknown */
+    val timeLeftText: String = ""
 )
 
 @Immutable
@@ -55,6 +57,8 @@ data class ProfileCardUiState(
     val isfText: String = "",
     val icText: String = "",
     val diaText: String = "",
+    /** Running profile switch percentage, e.g. "110%", empty when unknown */
+    val profilePercentText: String = "",
     val hasData: Boolean = false
 )
 
@@ -63,4 +67,39 @@ data class ProfileCardUiState(
 data class LoopWhyUiState(
     val summary: String = "",
     val detail: String = ""
+)
+
+/**
+ * Content a Home pill/card can show (UI-Jona v2). The first two slots render as large cards, the
+ * rest as a compact row; users reorder slots and replace content in the pill settings, persisted
+ * as comma-separated enum names. Only contents with a real data source are listed.
+ */
+enum class PillContent {
+    IOB, COB, BASAL, SENSITIVITY, TARGET, PROFILE, TEMP_TARGET, ISF, IC,
+    RESERVOIR, CANNULA, SENSOR, PUMP, STEPS, HEART_RATE, BGI, DEVIATION
+}
+
+val DEFAULT_PILL_CONTENTS: List<PillContent> = listOf(
+    PillContent.IOB, PillContent.COB, PillContent.BASAL,
+    PillContent.SENSITIVITY, PillContent.TARGET, PillContent.PROFILE
+)
+
+/** Parse a persisted pill config; unknown names are skipped, empty/invalid falls back to default. */
+fun parsePillContents(stored: String): List<PillContent> {
+    val parsed = stored.split(',').mapNotNull { name ->
+        PillContent.entries.firstOrNull { it.name == name.trim() }
+    }.distinct()
+    return parsed.ifEmpty { DEFAULT_PILL_CONTENTS }
+}
+
+fun serializePillContents(contents: List<PillContent>): String =
+    contents.joinToString(",") { it.name }
+
+/** Latest values for the optional pill contents that come from the graph data flows. */
+@Immutable
+data class ExtraPillsUiState(
+    val stepsText: String = "",
+    val heartRateText: String = "",
+    val bgiText: String = "",
+    val deviationText: String = ""
 )

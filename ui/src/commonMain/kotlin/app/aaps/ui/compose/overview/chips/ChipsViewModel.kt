@@ -17,6 +17,8 @@ import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.events.EventShowDialog
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.utils.DecimalFormatter
+import app.aaps.core.keys.StringNonKey
+import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.objects.extensions.round
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.extensions.displayText
@@ -27,6 +29,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
@@ -46,6 +50,7 @@ class ChipsViewModel(
     private val profileFunction: ProfileFunction,
     private val profileUtil: ProfileUtil,
     private val dateUtil: DateUtil,
+    private val preferences: Preferences,
     private val rxBus: RxBus
 ) : ViewModel() {
 
@@ -78,7 +83,7 @@ class ChipsViewModel(
         initialValue = IobUiState()
     )
 
-    val cobUiState: StateFlow<CobUiState> = iobCobTicker.combine(cache.cobGraphFlow) { _, _ ->
+    val cobUiState: StateFlow<CobUiState> = iobCobTicker.combine(cache.cobGraphFlow) { _, cobGraph ->
         val cobInfo = iobCobCalculator.getCobInfo("ChipsViewModel COB")
         var cobText = cobInfo.displayText(rh, decimalFormatter)
             ?: rh.gs(CoreUiStrings.value_unavailable_short)
@@ -96,7 +101,16 @@ class ChipsViewModel(
             }
         }
 
-        CobUiState(text = cobText, carbsReq = carbsReq, cobValue = cobInfo.displayCob ?: 0.0)
+        CobUiState(
+            text = cobText,
+            carbsReq = carbsReq,
+            cobValue = cobInfo.displayCob ?: 0.0,
+            // Remaining absorption: when the COB decay curve reaches ~0 in the future.
+            timeLeftText = if ((cobInfo.displayCob ?: 0.0) > 0.5) {
+                cobGraph.cob.firstOrNull { it.timestamp > dateUtil.now() && it.value <= 0.5 }
+                    ?.let { dateUtil.untilString(it.timestamp, rh, withParentheses = false) } ?: ""
+            } else ""
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -134,15 +148,15 @@ class ChipsViewModel(
      * Running-profile values for the overview profile / basal metric cards. Read from the effective
      * profile (never hardcoded); refreshed on the same ticker / graph publications as the chips.
      */
-    val profileCardUiState: StateFlow<ProfileCardUiState> = combine(iobCobTicker, cache.iobGraphFlow, cache.profileFlow) { _, _, _ ->
-        buildProfileCardUiState()
+    val profileCardUiState: StateFlow<ProfileCardUiState> = combine(iobCobTicker, cache.iobGraphFlow, cache.profileFlow) { _, _, profileData ->
+        buildProfileCardUiState(profileData?.percentage)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = ProfileCardUiState()
     )
 
-    private suspend fun buildProfileCardUiState(): ProfileCardUiState {
+    private suspend fun buildProfileCardUiState(profilePercentage: Int?): ProfileCardUiState {
         val profile = profileFunction.getProfile() ?: return ProfileCardUiState()
         val basalData = iobCobCalculator.getBasalData(profile, dateUtil.now())
         val basalNow = if (basalData.isTempBasalRunning) basalData.tempBasalAbsolute else basalData.basal
@@ -157,6 +171,7 @@ class ChipsViewModel(
             isfText = profileUtil.fromMgdlToStringWithUnits(profile.getIsfMgdl("OverviewProfileCard")),
             icText = decimalFormatter.to1Decimal(profile.getIc()),
             diaText = decimalFormatter.to1Decimal(profile.iCfg.dia),
+            profilePercentText = profilePercentage?.let { rh.gs(CoreUiStrings.formatPercent, it.toDouble()) } ?: "",
             hasData = true
         )
     }
@@ -181,6 +196,58 @@ class ChipsViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = LoopWhyUiState()
     )
+
+
+    /** Latest steps / heart rate / -BGI / deviation values for optional pill contents. */
+    val extraPillsUiState: StateFlow<ExtraPillsUiState> = combine(
+        iobCobTicker, cache.stepsGraphFlow, cache.heartRateGraphFlow, cache.bgiGraphFlow, cache.deviationsGraphFlow
+    ) { _, steps, heartRate, bgi, deviations ->
+        val now = dateUtil.now()
+        ExtraPillsUiState(
+            stepsText = steps.steps.lastOrNull { it.timestamp <= now }?.let { decimalFormatter.to0Decimal(it.value) } ?: "",
+            heartRateText = heartRate.segments.lastOrNull()?.lastOrNull { it.timestamp <= now }
+                ?.let { decimalFormatter.to0Decimal(it.value) } ?: "",
+            bgiText = bgi.bgi.lastOrNull { it.timestamp <= now }?.let { decimalFormatter.to1Decimal(it.value) } ?: "",
+            deviationText = deviations.deviations.lastOrNull { it.timestamp <= now }
+                ?.let { decimalFormatter.to1Decimal(it.value) } ?: ""
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = ExtraPillsUiState()
+    )
+
+    // Home pill/card order + content (UI-Jona v2), persisted per device.
+    private val _pillContents = MutableStateFlow(
+        runCatching { parsePillContents(preferences.get(StringNonKey.OverviewPillConfig)) }.getOrDefault(DEFAULT_PILL_CONTENTS)
+    )
+    val pillContents: StateFlow<List<PillContent>> = _pillContents.asStateFlow()
+
+    private fun savePillContents(contents: List<PillContent>) {
+        _pillContents.value = contents
+        preferences.put(StringNonKey.OverviewPillConfig, serializePillContents(contents))
+    }
+
+    fun movePill(index: Int, delta: Int) {
+        val contents = _pillContents.value.toMutableList()
+        val target = index + delta
+        if (index !in contents.indices || target !in contents.indices) return
+        val item = contents.removeAt(index)
+        contents.add(target, item)
+        savePillContents(contents)
+    }
+
+    fun replacePill(index: Int, content: PillContent) {
+        val contents = _pillContents.value.toMutableList()
+        if (index !in contents.indices) return
+        // One slot per content: replacing with a content already shown swaps the two slots.
+        val existing = contents.indexOf(content)
+        if (existing >= 0) contents[existing] = contents[index]
+        contents[index] = content
+        savePillContents(contents)
+    }
+
+    fun resetPills() = savePillContents(DEFAULT_PILL_CONTENTS)
 
     fun showIobInfo() {
         viewModelScope.launch {
