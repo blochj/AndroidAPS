@@ -111,8 +111,12 @@ class GraphConfigRepositoryImpl(
          * with Activity as its second series when its Activity overlay was on. So nobody loses the
          * IOB graph on the update. Only a config that already had the most graphs allowed loses its
          * last one, to make room: [GraphConfig.MAX_SECONDARY_GRAPHS] did not change.
+         *
+         * 4: the default graphs below BG are IOB/COB, -BGI/DEV and Sensitivity (UI-Jona v2). A
+         * config still exactly on the previous default is moved to the new default; a config the
+         * user customised is left alone.
          */
-        private const val CURRENT_VERSION = 3
+        private const val CURRENT_VERSION = 4
 
         /**
          * The graphs below BG that the app showed by default before version 3: the fixed IOB graph with
@@ -123,14 +127,19 @@ class GraphConfigRepositoryImpl(
             SecondaryGraph(listOf(SeriesType.COB))
         )
 
+        /** Default graphs below BG (chart 1 is BG with basal overlaid): IOB/COB, -BGI/DEV, Sensitivity. */
+        private val DEFAULT_SECONDARY_GRAPHS = listOf(
+            SecondaryGraph(listOf(SeriesType.IOB, SeriesType.COB)),
+            SecondaryGraph(listOf(SeriesType.BGI, SeriesType.DEVIATIONS)),
+            SecondaryGraph(listOf(SeriesType.SENSITIVITY))
+        )
+
         /**
-         * The config when nothing is saved. Most users never open the graph editor, so nothing is
-         * saved for them, and for an app that was used before this must still be the graphs it showed
-         * until now ([GRAPHS_BEFORE_VERSION_3]) - they would lose IOB and COB otherwise. Only a new
-         * install starts with no graph below BG, because the BG graph shows basal and treatments itself.
+         * The config when nothing is saved: the default graphs below BG, whether the app was used
+         * before or is a new install. [usedBefore] is kept for the call sites / tests.
          */
         internal fun blankConfig(usedBefore: Boolean): GraphConfig =
-            if (usedBefore) GraphConfig(secondaryGraphs = GRAPHS_BEFORE_VERSION_3) else GraphConfig()
+            GraphConfig(secondaryGraphs = DEFAULT_SECONDARY_GRAPHS)
 
         private fun overlaysToJson(overlays: List<SeriesType>) = buildJsonArray {
             for (type in overlays) add(type.name)
@@ -210,11 +219,17 @@ class GraphConfigRepositoryImpl(
                 }
                 if (series.isNotEmpty()) graphs.add(SecondaryGraph(series, height))
             }
+            val secondary = graphs.take(GraphConfig.MAX_SECONDARY_GRAPHS)
             return GraphConfig(
                 bgOverlays = bgOverlays,
                 bgHeight = bgHeight,
-                // The migrated IOB graph comes first, so a full list loses its last graph
-                secondaryGraphs = graphs.take(GraphConfig.MAX_SECONDARY_GRAPHS)
+                // Version 4: an untouched previous default moves to the new default graphs;
+                // a customised config (anything else) is respected as-is.
+                secondaryGraphs = if (version < 4 && secondary == GRAPHS_BEFORE_VERSION_3) {
+                    DEFAULT_SECONDARY_GRAPHS
+                } else {
+                    secondary
+                }
             )
         }
 
