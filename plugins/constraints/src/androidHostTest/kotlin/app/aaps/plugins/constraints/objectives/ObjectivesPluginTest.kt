@@ -7,6 +7,7 @@ import app.aaps.core.interfaces.profile.ProfileFunction
 import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.protection.PasswordCheck
 import app.aaps.core.interfaces.utils.HardLimits
+import app.aaps.core.keys.IntNonKey
 import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.objects.constraints.ConstraintObject
 import app.aaps.implementation.sharedPreferences.PreferencesImpl
@@ -102,6 +103,41 @@ class ObjectivesPluginTest : TestBaseWithProfile() {
         val c = objectivesPlugin.isAutosensModeEnabled(ConstraintObject(true, aapsLogger))
         assertThat(c.getReasons()).contains("Objective 8 not started")
         assertThat(c.value()).isFalse()
+    }
+
+    // Displayed Objective 4 is Objective3 (open loop): 7 days waiting + 20 manual enacts.
+    // Skipping must complete the waiting time only, also against NTP true time at Verify.
+    @Test fun skipWaitingTimeCompletesDurationTaskOnly() = runTest {
+        val objective = objectivesPlugin.objectives[3]
+        emulatedPreferences.put(IntNonKey.ObjectivesManualEnacts, 0)
+        objective.accomplishedOn = 0
+        objective.startedOn = dateUtil.now()
+        assertThat(objective.canSkipWaitingTime()).isTrue()
+        assertThat(objective.isCompleted(dateUtil.now())).isFalse()
+
+        objective.skipWaitingTime(dateUtil.now())
+
+        // Waiting time done, manual enacts still required, so Verify cannot accomplish yet.
+        assertThat(objective.canSkipWaitingTime()).isFalse()
+        assertThat(objective.isCompleted(dateUtil.now())).isFalse()
+
+        emulatedPreferences.put(IntNonKey.ObjectivesManualEnacts, 20)
+        assertThat(objective.isCompleted(dateUtil.now())).isTrue()
+        // The normal Verify flow can now accomplish it.
+        objective.accomplishedOn = dateUtil.now() - 1000
+        assertThat(objective.isAccomplished).isTrue()
+        assertThat(objective.canSkipWaitingTime()).isFalse()
+    }
+
+    @Test fun objectiveWithoutDurationTaskCannotSkipWaitingTime() = runTest {
+        // Displayed Objective 5 (max basal) has no minimum-duration task.
+        val objective = objectivesPlugin.objectives[4]
+        objective.accomplishedOn = 0
+        objective.startedOn = dateUtil.now()
+        assertThat(objective.canSkipWaitingTime()).isFalse()
+        val startedOn = objective.startedOn
+        objective.skipWaitingTime(dateUtil.now())
+        assertThat(objective.startedOn).isEqualTo(startedOn)
     }
 
     @Test fun notStartedObjective10ShouldLimitSMBMode() = runTest {
