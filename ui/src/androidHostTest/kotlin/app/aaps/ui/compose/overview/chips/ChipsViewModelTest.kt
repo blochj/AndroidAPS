@@ -13,7 +13,13 @@ import app.aaps.core.interfaces.profile.ProfileUtil
 import app.aaps.core.interfaces.resources.ResourceHelper
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.utils.DateUtil
+import app.aaps.core.interfaces.overview.graph.BgiGraphData
+import app.aaps.core.interfaces.overview.graph.DeviationsGraphData
+import app.aaps.core.interfaces.overview.graph.HeartRateGraphData
+import app.aaps.core.interfaces.overview.graph.StepsGraphData
 import app.aaps.core.interfaces.utils.DecimalFormatter
+import app.aaps.core.keys.StringNonKey
+import app.aaps.core.keys.interfaces.Preferences
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,6 +49,7 @@ internal class ChipsViewModelTest {
     @Mock private lateinit var profileUtil: ProfileUtil
     @Mock private lateinit var dateUtil: DateUtil
     @Mock private lateinit var rxBus: RxBus
+    @Mock private lateinit var preferences: Preferences
 
     private lateinit var sut: ChipsViewModel
 
@@ -56,7 +63,12 @@ internal class ChipsViewModelTest {
         whenever(cache.cobGraphFlow).thenReturn(MutableStateFlow(CobGraphData(emptyList(), emptyList())))
         whenever(cache.predictionsFlow).thenReturn(MutableStateFlow(emptyList()))
         whenever(cache.profileFlow).thenReturn(MutableStateFlow(null))
-        sut = ChipsViewModel(cache, iobCobCalculator, loop, config, persistenceLayer, sensitivityOverview, rh, decimalFormatter, profileFunction, profileUtil, dateUtil, rxBus)
+        whenever(cache.stepsGraphFlow).thenReturn(MutableStateFlow(StepsGraphData(emptyList())))
+        whenever(cache.heartRateGraphFlow).thenReturn(MutableStateFlow(HeartRateGraphData(emptyList())))
+        whenever(cache.bgiGraphFlow).thenReturn(MutableStateFlow(BgiGraphData(emptyList(), emptyList())))
+        whenever(cache.deviationsGraphFlow).thenReturn(MutableStateFlow(DeviationsGraphData(emptyList())))
+        whenever(preferences.get(StringNonKey.OverviewPillConfig)).thenReturn("")
+        sut = ChipsViewModel(cache, iobCobCalculator, loop, config, persistenceLayer, sensitivityOverview, rh, decimalFormatter, profileFunction, profileUtil, dateUtil, preferences, rxBus)
     }
 
     @AfterEach
@@ -71,5 +83,19 @@ internal class ChipsViewModelTest {
         assertThat(sut.sensitivityUiState.value.ratio).isEqualTo(1.0)
         assertThat(sut.sensitivityUiState.value.isEnabled).isTrue()
         assertThat(sut.sensitivityUiState.value.hasData).isFalse()
+    }
+
+    @Test
+    fun `pill config defaults, moves, replaces with swap, and persists`() {
+        assertThat(sut.pillContents.value).containsExactlyElementsIn(DEFAULT_PILL_CONTENTS).inOrder()
+        sut.movePill(0, 1)
+        assertThat(sut.pillContents.value.take(2)).containsExactly(PillContent.COB, PillContent.IOB).inOrder()
+        sut.replacePill(0, PillContent.IOB)
+        assertThat(sut.pillContents.value.take(2)).containsExactly(PillContent.IOB, PillContent.COB).inOrder()
+        sut.replacePill(5, PillContent.RESERVOIR)
+        assertThat(sut.pillContents.value.last()).isEqualTo(PillContent.RESERVOIR)
+        assertThat(parsePillContents(serializePillContents(sut.pillContents.value)))
+            .containsExactlyElementsIn(sut.pillContents.value).inOrder()
+        assertThat(parsePillContents("nonsense")).containsExactlyElementsIn(DEFAULT_PILL_CONTENTS).inOrder()
     }
 }
