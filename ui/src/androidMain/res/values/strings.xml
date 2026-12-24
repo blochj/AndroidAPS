@@ -6,6 +6,15 @@
     <string name="overview_pills_reset">Reset</string>
     <string name="overview_pills_move_up">Move up</string>
     <string name="overview_pills_move_down">Move down</string>
+    <string name="overview_pills_edit_short" comment="Small tile beside the BG circle that opens the pill settings. Two short lines.">Edit\npills</string>
+    <string name="overview_pill_basal_short" comment="Short label of the basal pill on Home, must fit a quarter-width card">Basal</string>
+    <string name="overview_pill_sensitivity_short" comment="Short label of the sensitivity pill on Home, must fit a quarter-width card">Sens.</string>
+    <string name="overview_iob_bolus_short" comment="Bolus part of IOB in the IOB card detail, e.g. Bolus 0.00">Bolus</string>
+    <string name="overview_action_insulin" comment="Home action button, must fit a third-width button">Insulin</string>
+    <string name="overview_action_carbs" comment="Home action button, must fit a third-width button">Carbs</string>
+    <string name="overview_action_calculator" comment="Home action button, must fit a third-width button">Calculator</string>
+    <string name="overview_trend_label">Trend</string>
+    <string name="overview_loop_ok" comment="Short loop status beside the BG circle, after the time of the last loop run. Example: 16:28 · Loop ✓">Loop ✓</string>
     <string name="cancel_action_with_details" comment="%1$s=the word Cancel, %2$s=the active item being cancelled (e.g. a running temp basal or extended bolus description). Example: 'Cancel 150% 30min'">%1$s %2$s</string>
     <string name="no_temp_basal_running">No temp basal running</string>
     <string name="start_activity_tt">Start Activity TT</string>
