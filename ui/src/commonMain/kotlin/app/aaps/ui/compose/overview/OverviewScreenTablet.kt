@@ -104,6 +104,7 @@ fun OverviewScreenTablet(
     val pillContents by chipsViewModel.pillContents.collectAsStateWithLifecycle()
 
     var statusExpanded by rememberSaveable { mutableStateOf(true) }
+    var showPillSettings by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -218,7 +219,9 @@ fun OverviewScreenTablet(
                     onMovePill = chipsViewModel::movePill,
                     onReplacePill = chipsViewModel::replacePill,
                     onResetPills = chipsViewModel::resetPills,
-                    commandsAllowed = commandsAllowed
+                    commandsAllowed = commandsAllowed,
+                    showPillSettings = showPillSettings,
+                    onShowPillSettingsChange = { showPillSettings = it }
                 )
                 // The QuickLaunch toolbar is centred over both columns, so this one needs space at its end too,
                 // like the graphs column has

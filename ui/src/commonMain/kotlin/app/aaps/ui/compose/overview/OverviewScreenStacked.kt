@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -104,17 +103,19 @@ fun OverviewScreenStacked(
     val pillContents by chipsViewModel.pillContents.collectAsStateWithLifecycle()
 
     var statusExpanded by rememberSaveable { mutableStateOf(false) }
+    var showPillSettings by rememberSaveable { mutableStateOf(false) }
 
-    // BG, the chips, the client card and the status lights stay at the top; only the graphs scroll, so
-    // all the state stays in view while the graphs are read. That needs height, see PINNED_LAYOUT_MIN_HEIGHT:
-    // in a short window everything scrolls together. Measured outside the padding, so showing and hiding
-    // the top bar does not switch it. Above them the version has its own line, so it is not drawn over BG.
+    // Header, client card and pill cards stay at the top; the graphs scale into the height that
+    // is left, so everything is in view without scrolling (UI-Jona v4). That needs height, see
+    // PINNED_LAYOUT_MIN_HEIGHT: in a short window everything scrolls together. Measured outside
+    // the padding, so showing and hiding the top bar does not switch it. Above them the version
+    // has its own line, so it is not drawn over BG.
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val pinned = maxHeight >= PINNED_LAYOUT_MIN_HEIGHT
         val scrollState = rememberScrollState()
-        val graphs: @Composable () -> Unit = {
-            // Metric cards / why line / large actions scroll with the graphs, so the pinned
-            // BG, chips and status footer stay in view above them.
+        val metricCards: @Composable () -> Unit = {
+            // The short loop line and the edit-pills tile live in the header above, so the
+            // cards are only pills + action buttons here.
             OverviewMetricCards(
                 iobUiState = iobUiState,
                 cobUiState = cobUiState,
@@ -134,11 +135,18 @@ fun OverviewScreenStacked(
                 onMovePill = chipsViewModel::movePill,
                 onReplacePill = chipsViewModel::replacePill,
                 onResetPills = chipsViewModel::resetPills,
-                commandsAllowed = commandsAllowed
+                commandsAllowed = commandsAllowed,
+                showPillSettings = showPillSettings,
+                onShowPillSettingsChange = { showPillSettings = it },
+                showLoopWhyCard = false,
+                showEditRow = false
             )
+        }
+        val graphs: @Composable (Dp?) -> Unit = { fitToHeight ->
             GraphsSection(
                 graphViewModel = graphViewModel, isSimpleMode = isSimpleMode, iobText = iobUiState.text, cobText = cobUiState.text,
-                overlaidBarsHeight = overlaidBarsHeight
+                overlaidBarsHeight = overlaidBarsHeight,
+                fitToHeight = fitToHeight
             )
         }
         Column(
@@ -169,38 +177,26 @@ fun OverviewScreenStacked(
                 formatDuration = formatDuration
             )
             eatReminderBanner()
-            // Right under the version line and at the top of the row: BG is the first thing on the screen. The
-            // chips column is taller than the circle, so bottom alignment pushed the circle down.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    BgInfoSection(
-                        bgInfo = bgInfoState.bgInfo,
-                        timeAgoText = bgInfoState.timeAgoText,
-                        updateProgress = if (calcProgress in 1..99) calcProgress / 100f else 0f
-                    )
-                }
-
-                OverviewChipsColumn(
-                    runningMode = runningMode,
-                    runningModeText = runningModeText,
-                    runningModeRemaining = runningModeRemaining,
-                    runningModeProgress = runningModeProgress,
-                    runningModeSceneManaged = runningModeSceneManaged,
-                    smbEnabled = smbEnabled,
-                    onNavigate = onNavigate,
-                    commandsAllowed = commandsAllowed,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 8.dp)
-                )
-            }
+            // Compact header (UI-Jona v4): BG circle, status block and edit-pills tile in one
+            // row. The status summary and the short loop line live here; tapping them expands
+            // the full status section / opens the full loop reason.
+            OverviewHomeHeader(
+                bgInfo = bgInfoState.bgInfo,
+                timeAgoText = bgInfoState.timeAgoText,
+                calcProgress = calcProgress,
+                statusState = statusState,
+                loopWhyUiState = loopWhyUiState,
+                runningMode = runningMode,
+                runningModeText = runningModeText,
+                runningModeRemaining = runningModeRemaining,
+                runningModeProgress = runningModeProgress,
+                runningModeSceneManaged = runningModeSceneManaged,
+                smbEnabled = smbEnabled,
+                commandsAllowed = commandsAllowed,
+                onNavigate = onNavigate,
+                onStatusClick = { statusExpanded = !statusExpanded },
+                onEditPillsClick = { showPillSettings = true }
+            )
 
             // On a client, the client status card comes before the status lights
             if (config.AAPSCLIENT) {
@@ -216,31 +212,46 @@ fun OverviewScreenStacked(
                 )
             }
 
-            OverviewStatusSection(
-                sensorStatus = statusState.sensorStatus,
-                insulinStatus = statusState.insulinStatus,
-                cannulaStatus = statusState.cannulaStatus,
-                batteryStatus = statusState.batteryStatus,
-                showFill = statusState.showFill,
-                showPumpBatteryChange = statusState.showPumpBatteryChange,
-                commandsAllowed = commandsAllowed,
-                onNavigate = onNavigate,
-                statusLightsDef = statusLightsDef,
-                expanded = statusExpanded,
-                onExpandedChange = { statusExpanded = it }
-            )
+            // The collapsed status row is the header block above; the full section (ages,
+            // levels, fill/sensor/battery actions, status-light settings) shows when expanded.
+            if (statusExpanded) {
+                OverviewStatusSection(
+                    sensorStatus = statusState.sensorStatus,
+                    insulinStatus = statusState.insulinStatus,
+                    cannulaStatus = statusState.cannulaStatus,
+                    batteryStatus = statusState.batteryStatus,
+                    showFill = statusState.showFill,
+                    showPumpBatteryChange = statusState.showPumpBatteryChange,
+                    commandsAllowed = commandsAllowed,
+                    onNavigate = onNavigate,
+                    statusLightsDef = statusLightsDef,
+                    expanded = true,
+                    onExpandedChange = { statusExpanded = it }
+                )
+            }
+
+            metricCards()
 
             if (pinned) {
-                // Only the graphs scroll
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(scrollState)
-                ) {
-                    graphs()
+                // The graphs get exactly the height that is left and scale to fit it, so all
+                // of them are visible without scrolling. In a window too short for that (or
+                // with banners/status expanded eating the room), they keep their configured
+                // heights and scroll instead.
+                BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                    if (maxHeight >= FIT_GRAPHS_MIN_HEIGHT) {
+                        graphs(maxHeight)
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(scrollState)
+                        ) {
+                            graphs(null)
+                        }
+                    }
                 }
             } else {
-                graphs()
+                graphs(null)
             }
         }
     }
@@ -253,6 +264,13 @@ fun OverviewScreenStacked(
  * almost no room, so the whole overview scrolls.
  */
 private val PINNED_LAYOUT_MIN_HEIGHT = 600.dp
+
+/**
+ * Least height left for the graphs section to scale all graphs into it (BG floor 110 dp, three
+ * graphs below at 44 dp, belt, padding and the toolbar spacer). Below this the graphs keep
+ * their configured heights and scroll.
+ */
+private val FIT_GRAPHS_MIN_HEIGHT = 340.dp
 
 /**
  * The menu button on the left of the version line. It takes no space in the line, so the line does not
