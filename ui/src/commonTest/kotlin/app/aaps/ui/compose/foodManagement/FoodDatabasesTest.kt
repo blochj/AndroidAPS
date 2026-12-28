@@ -161,6 +161,94 @@ class FoodDatabasesTest {
         )
     }
 
+    /**
+     * Migros mock: guest token in the leshopch response header, search answers product
+     * ids, product-detail answers the fixture list. [failSearchWith403Once] makes the
+     * first search answer 403 (stale token), so the client must refresh and retry.
+     */
+    private fun migrosClient(
+        searchIds: String = """{"productIds":["120223000"],"numberOfProducts":1}""",
+        details: String = "[$MIGROS_RIVELLA]",
+        failSearchWith403Once: Boolean = false,
+        guestFails: Boolean = false,
+    ): MigrosClient {
+        var guestCalls = 0
+        var searchCalls = 0
+        val engine = MockEngine { request ->
+            when {
+                request.url.encodedPath.endsWith("/authentication/public/v1/api/guest") -> {
+                    guestCalls++
+                    if (guestFails) {
+                        respond(ByteReadChannel("{}"), HttpStatusCode.Forbidden, JSON)
+                    } else {
+                        respond(
+                            ByteReadChannel("""{"userid":"guest-test"}"""), HttpStatusCode.OK,
+                            headersOf(HttpHeaders.ContentType, "application/json", "leshopch", "token-$guestCalls")
+                        )
+                    }
+                }
+                request.url.encodedPath.endsWith("/onesearch-oc-seaapi/public/v5/search") -> {
+                    searchCalls++
+                    if (failSearchWith403Once && searchCalls == 1) {
+                        respond(ByteReadChannel("{}"), HttpStatusCode.Forbidden, JSON)
+                    } else {
+                        respond(ByteReadChannel(searchIds), HttpStatusCode.OK, JSON)
+                    }
+                }
+                request.url.encodedPath.endsWith("/product-display/public/v2/product-detail") ->
+                    respond(ByteReadChannel(details), HttpStatusCode.OK, JSON)
+                else -> respond(ByteReadChannel("{}"), HttpStatusCode.NotFound, JSON)
+            }
+        }
+        return MigrosClient(HttpClient(engine))
+    }
+
+    @Test
+    fun `Migros search parses nutrition table and maps to FD`() = runTest {
+        val products = (migrosClient().search("rivella rot", "de") as MigrosClient.Result.Success).products
+        assertEquals(1, products.size)
+        val rivella = products.first()
+        assertEquals("Rot Original (Rivella)", rivella.displayName)
+        assertEquals("ml", rivella.unit)
+        assertEquals(9.0, rivella.carbs100)
+        val fd = rivella.toFd()!!
+        assertEquals(100.0, fd.portion)
+        assertEquals(9, fd.carbs)
+        assertEquals(0, fd.fat)
+        assertEquals(0, fd.protein)
+        assertEquals(160, fd.energy) // kJ, not kcal
+        assertEquals("Getränke", fd.category)
+        assertEquals("Migros:7610097111072", fd.subCategory)
+        assertNull(fd.gi)
+        assertTrue(rivella.alreadyStored(listOf(fd)))
+    }
+
+    @Test
+    fun `Migros barcode keeps only exact GTIN matches`() = runTest {
+        val client = migrosClient(
+            searchIds = """{"productIds":["120223000","999"],"numberOfProducts":2}""",
+            details = "[$MIGROS_RIVELLA,$MIGROS_OTHER]",
+        )
+        val products = (client.search("7610097111072", "de") as MigrosClient.Result.Success).products
+        assertEquals(listOf("120223000"), products.map { it.uid })
+    }
+
+    @Test
+    fun `Migros stale guest token is refreshed once on 403`() = runTest {
+        val products = (migrosClient(failSearchWith403Once = true)
+            .search("rivella", "de") as MigrosClient.Result.Success).products
+        assertEquals(1, products.size)
+    }
+
+    @Test
+    fun `Migros failure is a plain error result, value parsing handles commas`() = runTest {
+        assertEquals(MigrosClient.Result.Error, migrosClient(guestFails = true).search("rivella", "de"))
+        assertEquals(9.0, parseMigrosValue("~ 9 g"))
+        assertEquals(0.03, parseMigrosValue("~ 0,03 g"))
+        assertEquals(160.0, parseMigrosValue("~ 160 kJ (~ 37 kcal)"))
+        assertNull(parseMigrosValue("-"))
+    }
+
     private fun hits(vararg items: String): String =
         """{"count":${items.size},"hits":[${items.joinToString(",")}]}"""
 
@@ -187,6 +275,33 @@ class FoodDatabasesTest {
             {"code":"7613034626844","product_name":"Chocapic","brands":"Nestlé, Chocapic",
              "countries_tags":["en:france","en:switzerland"],"nutrition_data_per":"100g",
              "nutriments":{"carbohydrates_100g":73.6,"fat_100g":4.7,"proteins_100g":6.4,"energy-kj_100g":1638}}
+        """
+
+        // Migros product-detail shape: brand nested, nutrition as headers/rows table.
+        private const val MIGROS_RIVELLA = """
+            {"uid":"120223000","migrosId":"120223000000","name":"Rot Original",
+             "gtins":["7610097111072"],
+             "categories":[{"code":"a","name":"Lebensmittel"},{"code":"b","name":"Getränke"}],
+             "productInformation":{
+               "mainInformation":{"brand":{"name":"Rivella"}},
+               "nutrientsInformation":{"nutrientsTable":{
+                 "headers":[{"label":"100","unit":"ml"}],
+                 "rows":[
+                   {"label":"Energie","values":["~ 160 kJ (~ 37 kcal)"]},
+                   {"label":"Fett","values":["~ 0 g"]},
+                   {"label":"davon gesättigte Fettsäuren","values":["~ 0 g"]},
+                   {"label":"Kohlenhydrate","values":["~ 9 g"]},
+                   {"label":"davon Zucker","values":["~ 9 g"]},
+                   {"label":"Eiweiss","values":["~ 0 g"]},
+                   {"label":"Salz","values":["~ 0,03 g"]}
+                 ]}}}}
+        """
+
+        private const val MIGROS_OTHER = """
+            {"uid":"999","name":"Anderes Produkt","brand":"Migros","gtins":["7610000000000"],
+             "nutrientsInformation":{"nutrientsTable":{
+               "headers":[{"label":"100","unit":"g"}],
+               "rows":[{"label":"Kohlenhydrate","values":["~ 50 g"]}]}}}
         """
     }
 }
