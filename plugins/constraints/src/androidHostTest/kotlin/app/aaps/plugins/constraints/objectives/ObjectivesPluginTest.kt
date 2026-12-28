@@ -104,6 +104,41 @@ class ObjectivesPluginTest : TestBaseWithProfile() {
         assertThat(c.value()).isFalse()
     }
 
+    @Test fun advanceAccomplishesCurrentAndStartsNext() {
+        objectivesPlugin.reset()
+        assertThat(objectivesPlugin.advanceObjective(0, dateUtil.now())).isTrue()
+        assertThat(objectivesPlugin.objectives[0].isStarted).isTrue()
+        assertThat(objectivesPlugin.objectives[0].isAccomplished).isTrue()
+        // Next objective is started so gates keyed on it lift without a separate Start.
+        assertThat(objectivesPlugin.objectives[1].isStarted).isTrue()
+        assertThat(objectivesPlugin.objectives[1].isAccomplished).isFalse()
+        // Already accomplished does not advance again.
+        assertThat(objectivesPlugin.advanceObjective(0, dateUtil.now())).isFalse()
+    }
+
+    @Test fun advanceRefusesLockedObjective() {
+        objectivesPlugin.reset()
+        assertThat(objectivesPlugin.advanceObjective(3, dateUtil.now())).isFalse()
+        assertThat(objectivesPlugin.objectives[3].isStarted).isFalse()
+        assertThat(objectivesPlugin.objectives[3].isAccomplished).isFalse()
+    }
+
+    @Test fun clickingThroughAllObjectivesLiftsEveryGate() = runTest {
+        objectivesPlugin.reset()
+        for (index in objectivesPlugin.objectives.indices) {
+            assertThat(objectivesPlugin.advanceObjective(index, dateUtil.now())).isTrue()
+        }
+        assertThat(objectivesPlugin.allAccomplished).isTrue()
+        assertThat(objectivesPlugin.accomplishedCount).isEqualTo(objectivesPlugin.size)
+        assertThat(objectivesPlugin.isLoopInvocationAllowed(ConstraintObject(true, aapsLogger)).value()).isTrue()
+        assertThat(objectivesPlugin.isLgsForced(ConstraintObject(false, aapsLogger)).value()).isFalse()
+        assertThat(objectivesPlugin.isClosedLoopAllowed(ConstraintObject(true, aapsLogger)).value()).isTrue()
+        assertThat(objectivesPlugin.isAutosensModeEnabled(ConstraintObject(true, aapsLogger)).value()).isTrue()
+        assertThat(objectivesPlugin.isSMBModeEnabled(ConstraintObject(true, aapsLogger)).value()).isTrue()
+        assertThat(objectivesPlugin.isAutomationEnabled(ConstraintObject(true, aapsLogger)).value()).isTrue()
+        assertThat(objectivesPlugin.isConcentrationEnabled(ConstraintObject(true, aapsLogger)).value()).isTrue()
+    }
+
     @Test fun notStartedObjective10ShouldLimitSMBMode() = runTest {
         objectivesPlugin.objectives[Objectives.SMB_OBJECTIVE].startedOn = 0
         val c = objectivesPlugin.isSMBModeEnabled(ConstraintObject(true, aapsLogger))
