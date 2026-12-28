@@ -2,6 +2,7 @@
 <resources>
     <string name="objectives_button_start">Start</string>
     <string name="objectives_button_verify">Bestätigen</string>
+    <string name="objectives_button_advance">Überspringen</string>
     <string name="nth_objective">%1$d. Objective (Ziel)</string>
     <string name="objectivenotstarted">Objective %1$d nicht begonnen</string>
     <string name="objectivenotfinished">Objective %1$d nicht abgeschlossen</string>
