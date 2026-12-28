@@ -2,6 +2,14 @@ package app.aaps.ui.compose.wizardDialog
 
 import androidx.lifecycle.SavedStateHandle
 import app.aaps.core.data.model.BolusWizardData
+import app.aaps.core.data.model.FD
+import app.aaps.core.data.model.GlucoseUnit
+import app.aaps.core.data.pump.defs.PumpDescription
+import app.aaps.core.interfaces.aps.AutosensDataStore
+import app.aaps.core.interfaces.aps.IobTotal
+import app.aaps.core.interfaces.pump.PumpWithConcentration
+import app.aaps.core.keys.interfaces.TextRef
+import app.aaps.core.objects.constraints.ConstraintObject
 import app.aaps.core.data.model.GV
 import app.aaps.core.data.model.SourceSensor
 import app.aaps.core.data.model.TrendArrow
@@ -359,11 +367,103 @@ internal class WizardDialogViewModelTest {
         assertThat(sut.uiState.value.percentage).isEqualTo(100)
     }
 
+    /**
+     * #5868 end to end at ViewModel level: the first food arrives as the encoded nav argument
+     * (BLV Weissbrot, 49 g/100 g at 50% = 24.5 g, CHO field 25), a second food added over the
+     * wizard (OFF Rivella rot, 9 g/100 ml at 100%) accumulates to 33.5 -> 34, and every step
+     * hands exactly that CHO total and the automatic note to BolusWizard.doCalc. Removing the
+     * second food and a manual CHO edit (delta) behave the same way, and a user-edited note
+     * is never overwritten by meal changes.
+     */
+    @Test
+    fun `meal items reach the bolus calculation as CHO total and note`() {
+        val first = mealItemOf(FD(name = "Weissbrot", portion = 100.0, carbs = 49, unit = "g"), 50)
+        val (vm, wizards) = givenMealWizard(first)
+
+        assertThat(vm.uiState.value.mealItems).containsExactly(first)
+        assertThat(vm.uiState.value.carbs).isEqualTo(25)
+        assertThat(vm.uiState.value.notes).isEqualTo("Weissbrot 50%")
+        assertThat(calculation(wizards.last())[CARBS]).isEqualTo(25)
+        assertThat(calculation(wizards.last())[NOTES]).isEqualTo("Weissbrot 50%")
+
+        vm.addMealItem(mealItemOf(FD(name = "Rivella rot", portion = 100.0, carbs = 9, unit = "ml"), 100))
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertThat(vm.uiState.value.carbs).isEqualTo(34) // 24.5 + 9 = 33.5, rounded once
+        assertThat(vm.uiState.value.notes).isEqualTo("Weissbrot 50%, Rivella rot 100%")
+        assertThat(calculation(wizards.last())[CARBS]).isEqualTo(34)
+        assertThat(calculation(wizards.last())[NOTES]).isEqualTo("Weissbrot 50%, Rivella rot 100%")
+
+        vm.removeMealItem(1)
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertThat(vm.uiState.value.carbs).isEqualTo(25)
+        assertThat(calculation(wizards.last())[CARBS]).isEqualTo(25)
+
+        // Manual CHO edit becomes a +5 delta that survives the next addition.
+        vm.updateCarbs(30)
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertThat(vm.uiState.value.mealManualDelta).isEqualTo(5)
+        assertThat(vm.uiState.value.mealTotalManuallyAdjusted).isTrue()
+        assertThat(calculation(wizards.last())[CARBS]).isEqualTo(30)
+
+        vm.updateNotes("my note")
+        vm.addMealItem(mealItemOf(FD(name = "Rivella rot", portion = 100.0, carbs = 9, unit = "ml"), 100))
+        mainDispatcher.scheduler.advanceUntilIdle()
+        assertThat(vm.uiState.value.carbs).isEqualTo(39) // 34 meal + 5 delta
+        assertThat(vm.uiState.value.notes).isEqualTo("my note")
+        assertThat(calculation(wizards.last())[CARBS]).isEqualTo(39)
+        assertThat(calculation(wizards.last())[NOTES]).isEqualTo("my note")
+    }
+
+    /** A wizard initialized with [first] as the encoded meal nav argument, calculations captured. */
+    private fun givenMealWizard(first: WizardMealItem): Pair<WizardDialogViewModel, List<BolusWizard>> {
+        mainDispatcher.scheduler.advanceUntilIdle()
+        val store = mock<ProfileStore>()
+        whenever(store.getProfileList()).thenReturn(arrayListOf())
+        whenever(profileRepository.profile).thenReturn(MutableStateFlow(store))
+        whenever(profileFunction.getUnits()).thenReturn(GlucoseUnit.MGDL)
+        profileFunction.stub {
+            onBlocking { getProfile() } doReturn mock<EffectiveProfile>()
+            onBlocking { getProfileName() } doReturn "Test"
+        }
+        whenever(constraintChecker.getMaxCarbsAllowed()).thenReturn(ConstraintObject(200, aapsLogger))
+        whenever(constraintChecker.getMaxBolusAllowed()).thenReturn(ConstraintObject(10.0, aapsLogger))
+        whenever(constraintChecker.applyCarbsConstraints(any())).thenAnswer { it.arguments[0] }
+        val pump = mock<PumpWithConcentration>()
+        whenever(pump.pumpDescription).thenReturn(PumpDescription())
+        whenever(pump.isInitialized()).thenReturn(true)
+        whenever(activePlugin.activePump).thenReturn(pump)
+        whenever(rh.gs(any<TextRef>())).thenReturn("Active")
+        whenever(iobCobCalculator.ads).thenReturn(mock<AutosensDataStore>())
+        iobCobCalculator.stub {
+            onBlocking { calculateIobFromBolus() } doReturn IobTotal(0)
+            onBlocking { calculateIobFromTempBasalsIncludingConvertedExtended() } doReturn IobTotal(0)
+        }
+        val wizards = mutableListOf<BolusWizard>()
+        whenever(bolusWizardProvider.invoke()).thenAnswer {
+            mock<BolusWizard>(defaultAnswer = { invocation ->
+                if (invocation.method.name == "doCalc") invocation.mock else RETURNS_DEFAULTS.answer(invocation)
+            }).also { wizard ->
+                whenever(wizard.data).thenReturn(mock<BolusWizardData>())
+                wizards += wizard
+            }
+        }
+        val vm = WizardDialogViewModel(
+            SavedStateHandle(mapOf("meal" to first.encode())), bolusWizardProvider, constraintChecker,
+            profileFunction, profileUtil, profileRepository, activePlugin, ch, iobCobCalculator,
+            persistenceLayer, preferences, config, rh, dateUtil, decimalFormatter, aapsLogger,
+            runningModeGuard, automation, wizardExecutor, rxBus,
+            CoroutineScope(UnconfinedTestDispatcher()), commandQueue
+        )
+        mainDispatcher.scheduler.advanceUntilIdle()
+        return vm to wizards
+    }
+
     private companion object {
 
         const val NOW = 1_700_000_000_000L
 
-        /** Positions of `useAlarm` and `notes` in the parameters of `BolusWizard.doCalc`. */
+        /** Positions of `carbs`, `useAlarm` and `notes` in the parameters of `BolusWizard.doCalc`. */
+        const val CARBS = 3
         const val USE_ALARM = 15
         const val NOTES = 16
     }
