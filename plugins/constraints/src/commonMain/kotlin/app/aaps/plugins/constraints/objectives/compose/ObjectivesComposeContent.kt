@@ -42,6 +42,7 @@ class ObjectivesComposeContent : ComposablePluginContent {
             onReset = viewModel::onReset,
             onStart = viewModel::onStart,
             onVerify = viewModel::onVerify,
+            onAdvance = viewModel::onAdvance,
             onRequestUnstart = viewModel::onRequestUnstart,
             onUnfinish = viewModel::onUnfinish,
             onShowLearned = viewModel::onShowLearned,

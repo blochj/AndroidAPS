@@ -154,7 +154,8 @@ class ObjectivesViewModel(
                 totalTaskCount = totalCount,
                 progress = if (totalCount > 0) completedCount.toFloat() / totalCount else 0f,
                 learned = tasks.flatMap { it.learned },
-                canStart = state == ObjectiveState.NOT_STARTED
+                canStart = state == ObjectiveState.NOT_STARTED,
+                canAdvance = state == ObjectiveState.NOT_STARTED || state == ObjectiveState.STARTED
             )
         }
 
@@ -238,6 +239,25 @@ class ObjectivesViewModel(
                     showNtpError(rh.gs(ConstraintsStrings.failedretrievetime))
                 }
             }
+        }
+    }
+
+    /**
+     * One-click manual advance: accomplishes the current objective regardless of tasks, exam
+     * or waiting time and starts the next one, so its gates lift immediately. No NTP: see
+     * [ObjectivesPlugin.advanceObjective]. Normal Start/Verify keep working unchanged.
+     */
+    fun onAdvance(objectiveIndex: Int) {
+        if (!objectivesPlugin.advanceObjective(objectiveIndex, dateUtil.now())) return
+        uel.log(
+            action = Action.OBJECTIVES_SKIPPED,
+            source = Sources.Objectives,
+            value = ValueWithUnit.SimpleInt(objectiveIndex + 1)
+        )
+        scope.launch {
+            updateState()
+            scrollToCurrentObjective()
+            rxBus.send(EventSWUpdate(false))
         }
     }
 
