@@ -94,6 +94,14 @@ kotlin {
                 // Ktor engine for this target. Replaces the direct OkHttp dependency the wiki search
                 // used before it was ported.
                 implementation(libs.io.ktor.client.okhttp)
+
+                // Camera barcode scan for Open Food Facts: same CameraX + ZXing stack as the
+                // client QR scanner in :plugins:sync (already in the app, no Play services).
+                implementation(libs.androidx.camera.camera2)
+                implementation(libs.androidx.camera.core)
+                implementation(libs.androidx.camera.lifecycle)
+                implementation(libs.androidx.camera.view)
+                implementation(libs.com.google.zxing.core)
             }
         }
 
