@@ -71,6 +71,7 @@ fun ObjectivesScreen(
     onReset: () -> Unit,
     onStart: (Int) -> Unit,
     onVerify: (Int) -> Unit,
+    onAdvance: (Int) -> Unit = {},
     onRequestUnstart: (Int) -> Unit,
     onUnfinish: (Int) -> Unit,
     onShowLearned: (Int) -> Unit,
@@ -115,6 +116,7 @@ fun ObjectivesScreen(
                     isFakeMode = state.isFakeMode,
                     onStart = { onStart(objective.index) },
                     onVerify = { onVerify(objective.index) },
+                    onAdvance = { onAdvance(objective.index) },
                     onRequestUnstart = { onRequestUnstart(objective.index) },
                     onUnfinish = { onUnfinish(objective.index) },
                     onShowLearned = { onShowLearned(objective.index) },
@@ -174,6 +176,7 @@ private fun ObjectiveTimelineItem(
     isFakeMode: Boolean,
     onStart: () -> Unit,
     onVerify: () -> Unit,
+    onAdvance: () -> Unit,
     onRequestUnstart: () -> Unit,
     onUnfinish: () -> Unit,
     onShowLearned: () -> Unit,
@@ -234,6 +237,7 @@ private fun ObjectiveTimelineItem(
                     objective = objective,
                     isFakeMode = isFakeMode,
                     onVerify = onVerify,
+                    onAdvance = onAdvance,
                     onRequestUnstart = onRequestUnstart,
                     onOpenExam = onOpenExam,
                     onInvokeUITask = onInvokeUITask
@@ -241,7 +245,8 @@ private fun ObjectiveTimelineItem(
 
                 ObjectiveState.NOT_STARTED  -> NotStartedObjectiveContent(
                     objective = objective,
-                    onStart = onStart
+                    onStart = onStart,
+                    onAdvance = onAdvance
                 )
 
                 ObjectiveState.LOCKED       -> LockedObjectiveContent(objective = objective)
@@ -417,6 +422,7 @@ private fun ActiveObjectiveContent(
     objective: ObjectiveUiItem,
     isFakeMode: Boolean,
     onVerify: () -> Unit,
+    onAdvance: () -> Unit,
     onRequestUnstart: () -> Unit,
     onOpenExam: (taskIndex: Int) -> Unit,
     onInvokeUITask: (taskIndex: Int) -> Unit
@@ -523,6 +529,18 @@ private fun ActiveObjectiveContent(
                     ) {
                         Text(
                             text = stringResource(ConstraintsStrings.objectives_button_verify),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+                if (objective.canAdvance) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onAdvance,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(ConstraintsStrings.objectives_button_advance),
                             textAlign = TextAlign.Center
                         )
                     }
@@ -665,7 +683,8 @@ private fun HintText(text: String) {
 @Composable
 private fun NotStartedObjectiveContent(
     objective: ObjectiveUiItem,
-    onStart: () -> Unit
+    onStart: () -> Unit,
+    onAdvance: () -> Unit
 ) {
     Column {
         Text(
@@ -691,11 +710,21 @@ private fun NotStartedObjectiveContent(
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
-        Button(onClick = onStart) {
-            Text(
-                text = stringResource(ConstraintsStrings.objectives_button_start),
-                textAlign = TextAlign.Center
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onStart) {
+                Text(
+                    text = stringResource(ConstraintsStrings.objectives_button_start),
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (objective.canAdvance) {
+                OutlinedButton(onClick = onAdvance) {
+                    Text(
+                        text = stringResource(ConstraintsStrings.objectives_button_advance),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
         }
     }
 }

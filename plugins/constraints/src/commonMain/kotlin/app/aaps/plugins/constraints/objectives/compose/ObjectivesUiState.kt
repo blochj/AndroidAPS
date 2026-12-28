@@ -27,7 +27,9 @@ data class ObjectiveUiItem(
     val totalTaskCount: Int,
     val progress: Float,
     val learned: List<String>,
-    val canStart: Boolean
+    val canStart: Boolean,
+    /** The current objective (not started or started, priors done) can be advanced in one click. */
+    val canAdvance: Boolean = false
 )
 
 enum class ObjectiveState {
