@@ -859,7 +859,6 @@ internal fun FoodEditorContent(
                         Text(stringResource(CoreUiStrings.save))
                     }
                 }
-                }
             }
         }
     }
