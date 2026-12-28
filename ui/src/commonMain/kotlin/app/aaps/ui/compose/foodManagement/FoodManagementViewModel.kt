@@ -363,30 +363,43 @@ class FoodManagementViewModel(
         searchOpenFoodFacts()
     }
 
-    /** Explicit-submit Open Food Facts search (never per keystroke; see client rate notes). */
+    /**
+     * Explicit-submit online search (never per keystroke; see client rate notes).
+     * Open Food Facts first; when it finds nothing or fails, Migros is searched as
+     * fallback (unofficial guest endpoints, see [MigrosClient]) and its results are
+     * shown labelled. A Migros failure never hides an Open Food Facts result.
+     */
     fun searchOpenFoodFacts() {
         val query = uiState.value.offQuery.trim()
         if (query.isBlank() || uiState.value.offSearching) return
-        _uiState.update { it.copy(offSearching = true, offSearchError = null, offSearchHttpStatus = null) }
+        _uiState.update {
+            it.copy(
+                offSearching = true, offSearchError = null, offSearchHttpStatus = null,
+                migrosResults = emptyList(), migrosFailed = false
+            )
+        }
         viewModelScope.launch {
             val result = withContext(aapsIoDispatcher) { sharedOpenFoodFacts.search(query) }
+            val offProducts = (result as? OpenFoodFactsClient.Result.Success)?.products.orEmpty()
+            val migros = if (offProducts.isEmpty()) {
+                val language = (TextRefValueRegistry.locale ?: Locale.current.toLanguageTag())
+                    .lowercase().take(2).takeIf { it in setOf("de", "fr", "it") } ?: "en"
+                withContext(aapsIoDispatcher) { sharedMigros.search(query, language) }
+            } else {
+                null
+            }
             _uiState.update {
-                when (result) {
-                    is OpenFoodFactsClient.Result.Success -> it.copy(
-                        offSearching = false,
-                        offResults = result.products,
-                        offSearched = true,
-                        offSearchError = null,
-                        offSearchHttpStatus = null
-                    )
-                    is OpenFoodFactsClient.Result.Error -> it.copy(
-                        offSearching = false,
-                        offResults = emptyList(),
-                        offSearched = true,
-                        offSearchError = result.kind,
-                        offSearchHttpStatus = result.httpStatus
-                    )
-                }
+                it.copy(
+                    offSearching = false,
+                    offResults = offProducts,
+                    offSearched = true,
+                    // Migros found something: its results are the answer, no error shown.
+                    offSearchError = (result as? OpenFoodFactsClient.Result.Error)?.kind
+                        ?.takeIf { (migros as? MigrosClient.Result.Success)?.products.isNullOrEmpty() },
+                    offSearchHttpStatus = (result as? OpenFoodFactsClient.Result.Error)?.httpStatus,
+                    migrosResults = (migros as? MigrosClient.Result.Success)?.products.orEmpty(),
+                    migrosFailed = migros is MigrosClient.Result.Error,
+                )
             }
         }
     }
@@ -411,6 +424,26 @@ class FoodManagementViewModel(
         }
     }
 
+
+    /** Add a Migros product through the master; duplicates by marker/name are skipped. */
+    fun addMigrosProduct(product: MigrosProduct) {
+        if (!uiState.value.editAllowed) return
+        val fd = product.toFd() ?: return
+        if (product.alreadyStored(uiState.value.foods)) {
+            _uiState.update { it.copy(migrosAddedMarkers = it.migrosAddedMarkers + product.marker) }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                if (saveFoodsViaMaster(listOf(fd), rh.gs(CoreUiStrings.add_food))) {
+                    _uiState.update { it.copy(migrosAddedMarkers = it.migrosAddedMarkers + product.marker) }
+                    loadData()
+                }
+            } catch (e: Exception) {
+                aapsLogger.error(LTag.UI, "Failed to add Migros product", e)
+            }
+        }
+    }
 
     /**
      * Store new foods through the master (sole Nightscout writer), as one batch. On the master
@@ -464,16 +497,19 @@ class FoodManagementViewModel(
          * One client (and its last-query cache) for all food screens, created on first search
          * so constructing the ViewModel never starts an HTTP engine.
          */
-        private val sharedOpenFoodFacts: OpenFoodFactsClient by lazy {
-            OpenFoodFactsClient(
-                HttpClient {
-                    install(HttpTimeout) {
-                        connectTimeoutMillis = 10_000
-                        requestTimeoutMillis = 20_000
-                    }
+        private val sharedHttp: HttpClient by lazy {
+            HttpClient {
+                install(HttpTimeout) {
+                    connectTimeoutMillis = 10_000
+                    requestTimeoutMillis = 20_000
                 }
-            )
+            }
         }
+
+        private val sharedOpenFoodFacts: OpenFoodFactsClient by lazy { OpenFoodFactsClient(sharedHttp) }
+
+        /** Migros fallback client; guest token cached in memory across sheet openings. */
+        private val sharedMigros: MigrosClient by lazy { MigrosClient(sharedHttp) }
     }
 }
 
@@ -519,6 +555,10 @@ data class FoodManagementUiState(
     val offSearchHttpStatus: Int? = null,
     val offResults: List<OffProduct> = emptyList(),
     val offAddedCodes: Set<String> = emptySet(),
+    // Migros fallback (only searched when Open Food Facts finds nothing or fails)
+    val migrosResults: List<MigrosProduct> = emptyList(),
+    val migrosFailed: Boolean = false,
+    val migrosAddedMarkers: Set<String> = emptySet(),
 )
 
 /** Which sheet the food editor is: plain editing, or the read-only add-to-meal preview. */

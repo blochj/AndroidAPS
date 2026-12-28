@@ -47,10 +47,12 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +72,7 @@ import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsSearchField
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTopAppBar
+import app.aaps.core.ui.compose.LocalSnackbarHostState
 import app.aaps.core.ui.compose.consumeOverscroll
 import app.aaps.core.ui.compose.dialogs.RecordRemovalDialog
 import app.aaps.core.ui.compose.qrScannerAvailable
@@ -301,7 +304,8 @@ fun FoodManagementScreen(
                     onQueryChange = viewModel::setOffQuery,
                     onSearch = viewModel::searchOpenFoodFacts,
                     onBarcodeScanned = viewModel::searchOffBarcode,
-                    onAdd = viewModel::addOffProduct
+                    onAdd = viewModel::addOffProduct,
+                    onAddMigros = viewModel::addMigrosProduct
                 )
             }
         }
@@ -356,6 +360,7 @@ private fun OpenFoodFactsContent(
     onSearch: () -> Unit,
     onBarcodeScanned: (String) -> Unit,
     onAdd: (OffProduct) -> Unit,
+    onAddMigros: (MigrosProduct) -> Unit,
 ) {
     var showScanner by remember { mutableStateOf(false) }
     if (showScanner) {
@@ -428,55 +433,102 @@ private fun OpenFoodFactsContent(
                 contentAlignment = Alignment.Center
             ) { CircularProgressIndicator() }
 
-            state.offSearchError != null -> Text(
-                text = when (state.offSearchError) {
-                    OffSearchError.NETWORK -> stringResource(UiStrings.food_search_off_failed_network)
-                    OffSearchError.HTTP -> stringResource(
-                        UiStrings.food_search_off_failed_http, state.offSearchHttpStatus ?: 0
+            state.offSearchError != null && state.migrosResults.isEmpty() -> Column(
+                verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)
+            ) {
+                Text(
+                    text = when (state.offSearchError) {
+                        OffSearchError.NETWORK -> stringResource(UiStrings.food_search_off_failed_network)
+                        OffSearchError.HTTP -> stringResource(
+                            UiStrings.food_search_off_failed_http, state.offSearchHttpStatus ?: 0
+                        )
+                        OffSearchError.BAD_RESPONSE -> stringResource(UiStrings.food_search_off_failed_bad)
+                    },
+                    color = MaterialTheme.colorScheme.error
+                )
+                if (state.migrosFailed) {
+                    Text(
+                        text = stringResource(UiStrings.food_migros_failed),
+                        color = MaterialTheme.colorScheme.error
                     )
-                    OffSearchError.BAD_RESPONSE -> stringResource(UiStrings.food_search_off_failed_bad)
-                },
-                color = MaterialTheme.colorScheme.error
-            )
+                }
+            }
 
-            state.offSearched && state.offResults.isEmpty() -> Text(
-                text = stringResource(UiStrings.food_search_off_empty)
-            )
+            state.offSearched && state.offResults.isEmpty() && state.migrosResults.isEmpty() -> Column(
+                verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)
+            ) {
+                Text(text = stringResource(UiStrings.food_search_off_empty))
+                if (state.migrosFailed) {
+                    Text(
+                        text = stringResource(UiStrings.food_migros_failed),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
 
             else -> LazyColumn(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)
             ) {
-                items(state.offResults, key = { it.code + it.name }) { product ->
-                    val added = product.code in state.offAddedCodes || product.alreadyStored(state.foods)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(product.displayName, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = product.carbs100?.let {
-                                    stringResource(UiStrings.food_off_per_100, formatScaled(it), product.unit)
-                                } ?: stringResource(UiStrings.food_off_no_carbs),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        TextButton(
-                            onClick = { onAdd(product) },
-                            enabled = !added && product.carbs100 != null
-                        ) {
-                            Text(
-                                stringResource(
-                                    if (added) UiStrings.food_off_added else UiStrings.food_off_add
-                                )
-                            )
-                        }
+                items(state.offResults, key = { "off:" + it.code + it.name }) { product ->
+                    OnlineProductRow(
+                        displayName = product.displayName,
+                        carbs100 = product.carbs100,
+                        unit = product.unit,
+                        added = product.code in state.offAddedCodes || product.alreadyStored(state.foods),
+                        onAdd = { onAdd(product) }
+                    )
+                }
+                if (state.migrosResults.isNotEmpty()) {
+                    item(key = "migros-header") {
+                        Text(
+                            text = stringResource(UiStrings.food_migros_results),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    items(state.migrosResults, key = { "migros:" + it.marker + it.name }) { product ->
+                        OnlineProductRow(
+                            displayName = product.displayName,
+                            carbs100 = product.carbs100,
+                            unit = product.unit,
+                            added = product.marker in state.migrosAddedMarkers ||
+                                product.alreadyStored(state.foods),
+                            onAdd = { onAddMigros(product) }
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+/** One online search result (Open Food Facts or Migros): name, carbs per 100, Add/Added. */
+@Composable
+private fun OnlineProductRow(
+    displayName: String,
+    carbs100: Double?,
+    unit: String,
+    added: Boolean,
+    onAdd: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(displayName, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = carbs100?.let {
+                    stringResource(UiStrings.food_off_per_100, formatScaled(it), unit)
+                } ?: stringResource(UiStrings.food_off_no_carbs),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        TextButton(onClick = onAdd, enabled = !added && carbs100 != null) {
+            Text(stringResource(if (added) UiStrings.food_off_added else UiStrings.food_off_add))
         }
     }
 }
