@@ -93,7 +93,7 @@ internal class MigrosClient(private val http: HttpClient) {
                 setBody(body)
             }
         }
-        val ids = root["productIds"] as? JsonArray ?: return emptyList()
+        val ids = (root as? JsonObject)?.get("productIds") as? JsonArray ?: return emptyList()
         return ids.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
     }
 
