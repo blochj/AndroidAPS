@@ -47,13 +47,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,8 +70,8 @@ import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.compose.AapsSearchField
 import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTopAppBar
-import app.aaps.core.ui.compose.LocalSnackbarHostState
 import app.aaps.core.ui.compose.consumeOverscroll
+import app.aaps.core.ui.compose.dialogs.RecordRemovalDialog
 import app.aaps.core.ui.compose.qrScannerAvailable
 import app.aaps.core.ui.compose.icons.IcCalculator
 import app.aaps.core.ui.compose.stringResource
@@ -94,24 +91,9 @@ fun FoodManagementScreen(
     val snackbarHostState = LocalSnackbarHostState.current
     var showBlvDialog by remember { mutableStateOf(false) }
     var showOffSheet by remember { mutableStateOf(false) }
-    val undoLabel = stringResource(CoreUiStrings.undo)
-    val deletedLabel = stringResource(CoreUiStrings.food_deleted)
 
-    // Show undo snackbar when a food is deleted
-    LaunchedEffect(state.undoFood) {
-        state.undoFood?.let {
-            val result = snackbarHostState.showSnackbar(
-                message = deletedLabel,
-                actionLabel = undoLabel,
-                duration = SnackbarDuration.Short
-            )
-            if (result == SnackbarResult.ActionPerformed) {
-                viewModel.undoDelete()
-            } else {
-                viewModel.clearUndo()
-            }
-        }
-    }
+    // The master describes a removal and the user confirms it, as on the other record lists
+    RecordRemovalDialog(removal = viewModel.removal, onApplied = {})
 
     // BLV import result
     val blvResult = state.blvImportResult
@@ -144,8 +126,10 @@ fun FoodManagementScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { viewModel.openEditor() }) {
-                Icon(Icons.Filled.Add, contentDescription = stringResource(CoreUiStrings.add))
+            if (state.editAllowed) {
+                FloatingActionButton(onClick = { viewModel.openEditor() }) {
+                    Icon(Icons.Filled.Add, contentDescription = stringResource(CoreUiStrings.add))
+                }
             }
         }
     ) { padding ->
@@ -154,6 +138,17 @@ fun FoodManagementScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            // Why the food cannot be changed here. The list stays readable and usable for the calculator.
+            state.readOnlyReason?.let { reason ->
+                Text(
+                    text = reason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AapsSpacing.extraLarge, vertical = AapsSpacing.medium)
+                )
+            }
             // Food databases: bundled Swiss BLV import + Open Food Facts online search
             Row(
                 modifier = Modifier
@@ -163,7 +158,7 @@ fun FoodManagementScreen(
             ) {
                 OutlinedButton(
                     onClick = { showBlvDialog = true },
-                    enabled = !state.blvImporting,
+                    enabled = state.editAllowed && !state.blvImporting,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = AapsSpacing.large, vertical = AapsSpacing.small)
                 ) {
@@ -178,6 +173,7 @@ fun FoodManagementScreen(
                 }
                 OutlinedButton(
                     onClick = { showOffSheet = true },
+                    enabled = state.editAllowed,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = AapsSpacing.large, vertical = AapsSpacing.small)
                 ) {
@@ -256,7 +252,9 @@ fun FoodManagementScreen(
                     items(filteredFoods, key = { it.id }) { food ->
                         FoodItem(
                             food = food,
-                            onEdit = { viewModel.openEditor(food) },
+                            onEdit = if (state.editAllowed) {
+                                { viewModel.openEditor(food) }
+                            } else null,
                             onCalculate = { viewModel.openAddToMeal(food) }
                         )
                     }
@@ -340,7 +338,7 @@ fun FoodManagementScreen(
                     },
                     onSave = { focusManager.clearFocus(); viewModel.saveFood() },
                     onCancel = { focusManager.clearFocus(); viewModel.cancelEditor() },
-                    onDelete = if (state.editorFood != null && state.editorMode == FoodSheetMode.EDIT) {
+                    onDelete = if (state.editAllowed && state.editorFood != null && state.editorMode == FoodSheetMode.EDIT) {
                         { focusManager.clearFocus(); viewModel.deleteAndCloseEditor() }
                     } else null,
                     isEditing = state.editorFood != null
@@ -350,6 +348,7 @@ fun FoodManagementScreen(
     }
 }
 
+/** [onEdit] is null where food cannot be changed: the card then only shows the food, in the same colors. */
 @Composable
 private fun OpenFoodFactsContent(
     state: FoodManagementUiState,
@@ -485,17 +484,20 @@ private fun OpenFoodFactsContent(
 @Composable
 private fun FoodItem(
     food: FD,
-    onEdit: () -> Unit,
+    onEdit: (() -> Unit)?,
     onCalculate: () -> Unit,
 ) {
     ElevatedCard(
-        onClick = onEdit,
+        onClick = onEdit ?: {},
+        enabled = onEdit != null,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = AapsSpacing.extraLarge)
             .animateContentSize(),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            disabledContentColor = MaterialTheme.colorScheme.onSurface
         )
     ) {
         Row(
@@ -788,20 +790,23 @@ internal fun FoodEditorContent(
                 }
                 Spacer(Modifier.width(AapsSpacing.medium))
                 if (readOnly) {
-                    TextButton(onClick = onEditFromPreview) {
-                        Text(stringResource(UiStrings.edit))
+                    if (state.editAllowed) {
+                        TextButton(onClick = onEditFromPreview) {
+                            Text(stringResource(UiStrings.edit))
+                        }
+                        Spacer(Modifier.width(AapsSpacing.medium))
                     }
-                    Spacer(Modifier.width(AapsSpacing.medium))
                     TextButton(onClick = onAddToMeal) {
                         Text(stringResource(UiStrings.add_to_meal_action))
                     }
                 } else {
                     TextButton(
                         onClick = onSave,
-                        enabled = !state.editorSaveAttempted || state.editorName.isNotBlank()
+                        enabled = !state.isSaving && (!state.editorSaveAttempted || state.editorName.isNotBlank())
                     ) {
                         Text(stringResource(CoreUiStrings.save))
                     }
+                }
                 }
             }
         }
