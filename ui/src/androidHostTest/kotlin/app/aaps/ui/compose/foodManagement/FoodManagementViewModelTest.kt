@@ -298,7 +298,7 @@ internal class FoodManagementViewModelTest {
         whenever(batchExecutor.commit(eq(7L), eq(Sources.Food), any(), any())).thenReturn(ActionProgress.Applied)
         build(client = true)
         runPending()
-        val food = FD(id = 3, name = "Apple", portion = 100.0, carbs = 12, gi = 2, ids = IDs(nightscoutId = "f1"))
+        val food = FD(id = 3, name = "Apple", portion = 100.0, carbs = 12, gi = 2, favorite = true, ids = IDs(nightscoutId = "f1"))
         sut.openEditor(food)
         sut.updateEditorCarbs("14")
         sut.updateEditorFat("")
@@ -312,6 +312,9 @@ internal class FoodManagementViewModelTest {
         assertThat(save.food).isEqualTo(BatchAction.Remove.Ref(nsId = "f1", localId = 3))
         assertThat(save.carbs).isEqualTo(14)
         assertThat(save.fat).isNull()
+        // The editor has no star field: saving must not unstar the food.
+        assertThat(save.favorite).isTrue()
+        assertThat(save.gi).isEqualTo(2)
         verify(persistenceLayer, never()).insertOrUpdateFood(any())
         assertThat(sut.uiState.value.showEditor).isFalse()
         assertThat(sut.uiState.value.isSaving).isFalse()
@@ -363,5 +366,39 @@ internal class FoodManagementViewModelTest {
         assertThat(remove.records).containsExactly(BatchAction.Remove.Ref(nsId = "f1", localId = 3))
         assertThat(sut.removal.confirmation.value?.id).isEqualTo(9)
         assertThat(sut.uiState.value.showEditor).isFalse()
+    }
+
+    @Test
+    fun `toggling the star sends the flipped favourite with all values unchanged`() = runBlocking<Unit> {
+        whenever(batchExecutor.prepare(any(), eq(Sources.Food), any())).thenReturn(ActionProgress.Prepared(id = 11))
+        whenever(batchExecutor.commit(eq(11L), eq(Sources.Food), any(), any())).thenReturn(ActionProgress.Applied)
+        build(client = true)
+        runPending()
+        val food = FD(id = 3, name = "Apple", category = "Fruit", portion = 100.0, carbs = 12, gi = 2, ids = IDs(nightscoutId = "f1"))
+
+        sut.toggleFavorite(food)
+        runPending()
+
+        val captor = argumentCaptor<List<BatchAction>>()
+        verify(batchExecutor).prepare(captor.capture(), eq(Sources.Food), eq("Edit Food"))
+        val save = captor.firstValue.single() as BatchAction.FoodSave
+        assertThat(save.food).isEqualTo(BatchAction.Remove.Ref(nsId = "f1", localId = 3))
+        assertThat(save.favorite).isTrue()
+        assertThat(save.name).isEqualTo("Apple")
+        assertThat(save.carbs).isEqualTo(12)
+        assertThat(save.gi).isEqualTo(2)
+    }
+
+    @Test
+    fun `favourites filter clears the category filter and vice versa`() {
+        build(client = false)
+        sut.setFilterCategory("Fruit")
+        sut.setFilterFavorites(true)
+        assertThat(sut.uiState.value.filterFavorites).isTrue()
+        assertThat(sut.uiState.value.filterCategory).isNull()
+
+        sut.setFilterCategory("Fruit")
+        assertThat(sut.uiState.value.filterFavorites).isFalse()
+        assertThat(sut.uiState.value.filterCategory).isEqualTo("Fruit")
     }
 }

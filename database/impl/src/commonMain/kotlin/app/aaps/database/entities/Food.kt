@@ -42,7 +42,8 @@ data class Food(
     var protein: Int? = null, // in grams
     var energy: Int? = null, // in kJ
     var unit: String = "g",
-    var gi: Int? = null // not used yet
+    var gi: Int? = null,
+    var favorite: Boolean = false
 
 ) : TraceableDBEntry {
 
@@ -54,6 +55,7 @@ data class Food(
         if (protein != other.protein) return false
         if (energy != other.energy) return false
         if (gi != other.gi) return false
+        if (favorite != other.favorite) return false
         if (name != other.name) return false
         if (category != other.category) return false
         if (subCategory != other.subCategory) return false
@@ -72,6 +74,7 @@ data class Food(
         energy = other.energy
         unit = other.unit
         gi = other.gi
+        favorite = other.favorite
         interfaceIDs.nightscoutId = other.interfaceIDs.nightscoutId
     }
 }

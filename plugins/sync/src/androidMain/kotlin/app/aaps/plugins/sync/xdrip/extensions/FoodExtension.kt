@@ -13,6 +13,7 @@ fun FD.toJson(isAdd: Boolean): JSONObject =
         .put("portion", portion)
         .put("carbs", carbs)
         .put("gi", gi)
+        .put("favorite", favorite)
         .put("energy", energy)
         .put("protein", protein)
         .put("fat", fat)

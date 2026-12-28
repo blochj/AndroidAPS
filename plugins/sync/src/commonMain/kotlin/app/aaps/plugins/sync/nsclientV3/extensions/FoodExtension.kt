@@ -19,6 +19,7 @@ fun NSFood.toFood(): FD =
         energy = energy,
         unit = unit,
         gi = gi,
+        favorite = favorite,
         ids = IDs(nightscoutId = identifier)
     )
 
@@ -36,5 +37,6 @@ fun FD.toNSFood(): NSFood =
         energy = energy,
         unit = unit,
         gi = gi,
+        favorite = favorite,
         identifier = ids.nightscoutId,
     )

@@ -115,6 +115,17 @@ class FoodAndEntryToleranceTest {
         assertThat(food.protein).isEqualTo(0)
         assertThat(food.energy).isEqualTo(198)
         assertThat(food.gi).isEqualTo(40)
+        // No favorite field (written before favourites existed): not starred, not an error.
+        assertThat(food.favorite).isFalse()
+    }
+
+    @Test
+    fun `a starred favourite survives decoding`() {
+        val json = """{"type":"food","name":"Apple","portion":100.0,"carbs":12,"unit":"g","favorite":true}"""
+
+        val food = nsSdkJson.decodeFromString(RemoteFood.serializer(), json).toNSFood()!!
+
+        assertThat(food.favorite).isTrue()
     }
 
     /** The case that mattered: one decimal value used to lose the whole page of foods. */

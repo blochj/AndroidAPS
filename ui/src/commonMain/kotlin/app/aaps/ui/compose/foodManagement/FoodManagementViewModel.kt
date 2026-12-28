@@ -78,13 +78,21 @@ class FoodManagementViewModel(
     val filteredFoods: StateFlow<List<FD>> = uiState
         .distinctUntilChanged { a, b ->
             a.foods === b.foods && a.searchQuery == b.searchQuery &&
-                a.filterCategory == b.filterCategory && a.filterSubCategory == b.filterSubCategory
+                a.filterCategory == b.filterCategory && a.filterSubCategory == b.filterSubCategory &&
+                a.filterFavorites == b.filterFavorites
         }
         .map { s ->
-            s.foods.filter { food ->
+            val filtered = s.foods.filter { food ->
                 (s.searchQuery.isBlank() || food.name.contains(s.searchQuery, ignoreCase = true))
+                    && (!s.filterFavorites || food.favorite)
                     && (s.filterCategory == null || food.category == s.filterCategory)
                     && (s.filterSubCategory == null || food.subCategory == s.filterSubCategory)
+            }
+            // In "All" (no category filter) starred favourites come first, then by name.
+            if (s.filterCategory == null && !s.filterFavorites) {
+                filtered.sortedWith(compareByDescending<FD> { it.favorite }.thenBy { it.name.lowercase() })
+            } else {
+                filtered
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -160,7 +168,52 @@ class FoodManagementViewModel(
     }
 
     fun setFilterCategory(category: String?) {
-        _uiState.update { it.copy(filterCategory = category, filterSubCategory = null) }
+        _uiState.update { it.copy(filterCategory = category, filterSubCategory = null, filterFavorites = false) }
+    }
+
+    /** The "Favourites" chip, first in the category row: only starred foods. */
+    fun setFilterFavorites(favorites: Boolean) {
+        _uiState.update {
+            it.copy(filterFavorites = favorites, filterCategory = null, filterSubCategory = null)
+        }
+    }
+
+    /**
+     * Star/unstar a food. Goes through the master like every food change, so the flag
+     * syncs via Nightscout to the other phones. All other values are sent unchanged.
+     */
+    fun toggleFavorite(food: FD) {
+        if (!uiState.value.editAllowed) return
+        val action = BatchAction.FoodSave(
+            food = BatchAction.Remove.Ref(nsId = food.ids.nightscoutId, localId = food.id),
+            name = food.name,
+            category = food.category,
+            subCategory = food.subCategory,
+            portion = food.portion,
+            unit = food.unit,
+            carbs = food.carbs,
+            fat = food.fat,
+            protein = food.protein,
+            energy = food.energy,
+            gi = food.gi,
+            favorite = !food.favorite
+        )
+        val label = rh.gs(CoreUiStrings.edit_food)
+        viewModelScope.launch {
+            try {
+                when (val prepared = batchExecutor.prepare(listOf(action), Sources.Food, label)) {
+                    is ActionProgress.Prepared -> when (val committed = batchExecutor.commit(prepared.id, Sources.Food, label)) {
+                        ActionProgress.Applied     -> loadData()
+                        is ActionProgress.Rejected -> showActionFailure(committed, label, rh, rxBus, config)
+                        else                       -> Unit // Unconfirmed: the round-trip modal tells the user
+                    }
+                    is ActionProgress.Rejected -> showActionFailure(prepared, label, rh, rxBus, config)
+                    else                       -> Unit
+                }
+            } catch (e: Exception) {
+                aapsLogger.error(LTag.UI, "Failed to toggle food favourite", e)
+            }
+        }
     }
 
     fun setFilterSubCategory(subCategory: String?) {
@@ -272,6 +325,8 @@ class FoodManagementViewModel(
             // Preserve the GI category (#5868): writing FD without gi cleared it and the
             // cleared value synced back to Nightscout.
             gi = state.editorGi,
+            // Preserve the starred favourite, like gi: the editor has no star field.
+            favorite = edited?.favorite ?: false,
         )
         val label = rh.gs(if (edited != null) CoreUiStrings.edit_food else CoreUiStrings.add_food)
         _uiState.update { it.copy(isSaving = true) }
@@ -285,7 +340,7 @@ class FoodManagementViewModel(
                                 val saved = (edited ?: FD(name = name, portion = action.portion, carbs = action.carbs)).copy(
                                     name = name, category = action.category, subCategory = action.subCategory,
                                     portion = action.portion, unit = action.unit, carbs = action.carbs,
-                                    fat = action.fat, protein = action.protein, energy = action.energy, gi = action.gi
+                                    fat = action.fat, protein = action.protein, energy = action.energy, gi = action.gi, favorite = action.favorite
                                 )
                                 it.withEditorFood(saved, FoodSheetMode.ADD_TO_MEAL)
                                     .copy(mealPercentage = it.mealPercentage, mealPercentageText = it.mealPercentageText)
@@ -464,7 +519,8 @@ class FoodManagementViewModel(
                 fat = food.fat,
                 protein = food.protein,
                 energy = food.energy,
-                gi = food.gi
+                gi = food.gi,
+                favorite = food.favorite
             )
         }
         return when (val prepared = batchExecutor.prepare(actions, Sources.Food, label)) {
@@ -520,6 +576,7 @@ data class FoodManagementUiState(
     // Filters
     val searchQuery: String = "",
     val filterCategory: String? = null,
+    val filterFavorites: Boolean = false,
     val filterSubCategory: String? = null,
     val allCategories: List<String> = emptyList(),
     val allSubCategories: List<String> = emptyList(),

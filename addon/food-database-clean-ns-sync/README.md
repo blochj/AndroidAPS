@@ -5,7 +5,8 @@ Branch `food-database-clean-ns-sync` = master (4.0.1, `9c8787b`)
 search + camera barcode, multi-meal %/GI)
 + Nightscout food sync backported from upstream dev (4.0.2)
 + food download cap 2,000
-+ Migros fallback search (unofficial guest endpoints).
++ Migros fallback search (unofficial guest endpoints)
++ starred food favourites, synced via Nightscout.
 
 **Requires Nightscout >= 15.0.9.** Older Nightscout gets a notice naming both
 versions; sync continues, but food changes made in the Nightscout food editor
@@ -47,6 +48,19 @@ master (`FoodSave`) like OFF products, so they sync to followers. Only the
 typed query/barcode leaves the phone. Verified: guest endpoint answers from
 the user's phone (datacenter IPs get Cloudflare 403); live search/detail
 parsing still needs the on-device test.
+
+## Favourites
+
+Star (★/☆) on each food row in the food list and the bolus-wizard food
+selector (same screen). "★ Favourites"/"★ Favoriten" chip first in the
+category row filters to starred foods; in "All" starred foods sort to the
+top. The flag is a `favorite` Boolean on the food record (database v37,
+migration adds the column, existing foods unstarred) and syncs exactly like
+the GI category: master uploads it to Nightscout (`favorite` field on the
+food document, missing = unstarred), followers download it, a client stars
+through the master (`BatchAction.FoodSave.favorite`). Editor saves preserve
+the star; BLV/OFF/Migros imports start unstarred and dedupe never overwrites
+an existing (starred) food.
 
 ## Excluded (deliberately not imported)
 

@@ -20,7 +20,8 @@ data class FD(
     var protein: Int? = null, // in grams
     var energy: Int? = null, // in kJ
     var unit: String = "g",
-    var gi: Int? = null // not used yet
+    var gi: Int? = null, // GI category 1-3 (#5868)
+    var favorite: Boolean = false // starred favourite, synced via Nightscout like gi
 
 ) : HasIDs {
 
@@ -32,6 +33,7 @@ data class FD(
         if (protein != other.protein) return false
         if (energy != other.energy) return false
         if (gi != other.gi) return false
+        if (favorite != other.favorite) return false
         if (name != other.name) return false
         if (category != other.category) return false
         if (subCategory != other.subCategory) return false

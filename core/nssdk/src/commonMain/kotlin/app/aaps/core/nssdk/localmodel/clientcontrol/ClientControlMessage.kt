@@ -273,7 +273,8 @@ data class BatchActionDto(
     val fat: Int? = null,
     val protein: Int? = null,
     val energy: Int? = null,
-    val gi: Int? = null
+    val gi: Int? = null,
+    val favorite: Boolean = false
 ) {
 
     companion object {

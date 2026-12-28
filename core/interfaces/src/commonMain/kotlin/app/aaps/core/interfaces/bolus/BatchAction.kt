@@ -208,7 +208,8 @@ sealed interface BatchAction {
      *
      * [food] is null for a new food. For a change, the master finds its own copy by [Remove.Ref] (Nightscout id, or
      * the local id on the master's own screen) and refuses the change when it does not have the food. The values
-     * replace the stored ones, including the glycemic index category ([gi], #5868).
+     * replace the stored ones, including the glycemic index category ([gi], #5868) and the starred
+     * favourite flag ([favorite]).
      */
     data class FoodSave(
         val food: Remove.Ref?,
@@ -221,6 +222,7 @@ sealed interface BatchAction {
         val fat: Int?,
         val protein: Int?,
         val energy: Int?,
-        val gi: Int? = null
+        val gi: Int? = null,
+        val favorite: Boolean = false
     ) : BatchAction
 }

@@ -31,6 +31,8 @@ internal data class RemoteFood(
     // instead of failing the whole page. See RoundedIntSerializer.
     @SerialName("carbs") @Serializable(with = RoundedIntSerializer::class) val carbs: Int = 0,
     @SerialName("gi") @Serializable(with = RoundedIntSerializer::class) val gi: Int? = null,
+    // Starred favourite. Missing on foods written before favourites existed (or by other clients): null = not starred.
+    @SerialName("favorite") val favorite: Boolean? = null,
     @SerialName("energy") @Serializable(with = RoundedIntSerializer::class) val energy: Int? = null,
     @SerialName("protein") @Serializable(with = RoundedIntSerializer::class) val protein: Int? = null,
     @SerialName("fat") @Serializable(with = RoundedIntSerializer::class) val fat: Int? = null,

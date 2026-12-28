@@ -186,7 +186,7 @@ fun FoodManagementScreen(
 
             // Filter chips: one horizontally scrollable row each, fixed height, so the
             // 19 long BLV category names can never push the food list off screen (v2 bug).
-            if (state.allCategories.isNotEmpty()) {
+            if (state.foods.isNotEmpty()) {
                 val categoryListState = rememberLazyListState()
                 LaunchedEffect(state.filterCategory, state.allCategories) {
                     val index = state.allCategories.indexOf(state.filterCategory)
@@ -198,6 +198,14 @@ fun FoodManagementScreen(
                     contentPadding = PaddingValues(horizontal = AapsSpacing.extraLarge),
                     horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
                 ) {
+                    // Favourites first, before the categories.
+                    item(key = "__favorites__") {
+                        FilterChip(
+                            selected = state.filterFavorites,
+                            onClick = { viewModel.setFilterFavorites(!state.filterFavorites) },
+                            label = { Text("★ " + stringResource(UiStrings.food_favourites), maxLines = 1) }
+                        )
+                    }
                     items(state.allCategories, key = { it }) { cat ->
                         FilterChip(
                             selected = state.filterCategory == cat,
@@ -258,7 +266,10 @@ fun FoodManagementScreen(
                             onEdit = if (state.editAllowed) {
                                 { viewModel.openEditor(food) }
                             } else null,
-                            onCalculate = { viewModel.openAddToMeal(food) }
+                            onCalculate = { viewModel.openAddToMeal(food) },
+                            onToggleFavorite = if (state.editAllowed) {
+                                { viewModel.toggleFavorite(food) }
+                            } else null
                         )
                     }
                 }
@@ -538,6 +549,7 @@ private fun FoodItem(
     food: FD,
     onEdit: (() -> Unit)?,
     onCalculate: () -> Unit,
+    onToggleFavorite: (() -> Unit)? = null,
 ) {
     ElevatedCard(
         onClick = onEdit ?: {},
@@ -611,6 +623,21 @@ private fun FoodItem(
             // The food name goes on the IconButton and the verb stays on the Icon: a
             // contentDescription on a merging node is inserted BEFORE its children rather than
             // replacing them, so this reads "Chicken salad, Bolus wizard".
+            val favoriteDescription = stringResource(
+                if (food.favorite) UiStrings.food_favourite_remove else UiStrings.food_favourite_add
+            )
+            IconButton(
+                onClick = { onToggleFavorite?.invoke() },
+                enabled = onToggleFavorite != null,
+                modifier = Modifier.semantics { contentDescription = "${food.name}, $favoriteDescription" }
+            ) {
+                Text(
+                    text = if (food.favorite) "★" else "☆",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = if (food.favorite) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             IconButton(
                 onClick = onCalculate,
                 modifier = Modifier.semantics { contentDescription = food.name }

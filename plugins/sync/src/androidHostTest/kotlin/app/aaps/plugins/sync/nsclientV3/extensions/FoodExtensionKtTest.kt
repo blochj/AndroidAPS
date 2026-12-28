@@ -24,6 +24,7 @@ internal class FoodExtensionKtTest {
             energy = 23,
             unit = "g",
             gi = 25,
+            favorite = true,
             ids = IDs(
                 nightscoutId = "nightscoutId"
             )
@@ -31,6 +32,9 @@ internal class FoodExtensionKtTest {
 
         val food2 = (food.toNSFood().convertToRemoteAndBack() as NSFood).toFood()
         assertThat(food.contentEqualsTo(food2)).isTrue()
+        assertThat(food2.favorite).isTrue()
+        // Unstarring is a content change, so it syncs like any other edit.
+        assertThat(food.contentEqualsTo(food2.copy(favorite = false))).isFalse()
         assertThat(food.ids.contentEqualsTo(food2.ids)).isTrue()
     }
 

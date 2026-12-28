@@ -266,6 +266,9 @@
     <string name="food_off_scan_camera_refused">Camera permission denied. You can still type the barcode or product name.</string>
     <string name="food_off_scan_unavailable">Camera scanning is not available here. Type the barcode instead.</string>
     <string name="food_off_scan_torch">Torch</string>
+    <string name="food_favourites">Favourites</string>
+    <string name="food_favourite_add">Star as favourite</string>
+    <string name="food_favourite_remove">Remove favourite star</string>
 
     <!-- Treatments -->
     <string name="no_records_available">No records available</string>

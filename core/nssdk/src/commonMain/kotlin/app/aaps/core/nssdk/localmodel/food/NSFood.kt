@@ -28,5 +28,6 @@ data class NSFood(
     var protein: Int? = null, // in grams
     var energy: Int? = null, // in kJ
     var unit: String = "g",
-    var gi: Int? = null // not used yet
+    var gi: Int? = null,
+    var favorite: Boolean = false
 )

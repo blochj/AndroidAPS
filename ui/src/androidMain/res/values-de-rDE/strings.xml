@@ -383,6 +383,9 @@
     <string name="food_off_scan_camera_refused">Kamera nicht erlaubt. Barcode oder Produktname einfach eintippen.</string>
     <string name="food_off_scan_unavailable">Scannen hier nicht verfügbar. Barcode eintippen.</string>
     <string name="food_off_scan_torch">Licht</string>
+    <string name="food_favourites">Favoriten</string>
+    <string name="food_favourite_add">Als Favorit markieren</string>
+    <string name="food_favourite_remove">Favorit entfernen</string>
     <string name="add_to_meal">Zur Mahlzeit hinzufügen</string>
     <string name="add_to_meal_action">HINZUFÜGEN</string>
     <string name="edit">Bearbeiten</string>

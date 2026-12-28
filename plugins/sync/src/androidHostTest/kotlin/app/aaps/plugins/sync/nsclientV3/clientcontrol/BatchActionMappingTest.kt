@@ -257,7 +257,7 @@ class BatchActionMappingTest {
         // The local id means nothing on the master: only the Nightscout id travels.
         val original = BatchAction.FoodSave(
             food = BatchAction.Remove.Ref(nsId = "f1", localId = 4L), name = "Apple", category = "Fruit", subCategory = null,
-            portion = 150.0, unit = "pcs", carbs = 14, fat = null, protein = 1, energy = 200
+            portion = 150.0, unit = "pcs", carbs = 14, fat = null, protein = 1, energy = 200, gi = 2, favorite = true
         )
 
         assertThat(original.toDto().toDomain()).isEqualTo(original.copy(food = BatchAction.Remove.Ref(nsId = "f1")))
