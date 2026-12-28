@@ -559,6 +559,10 @@ data class FoodManagementUiState(
     val migrosResults: List<MigrosProduct> = emptyList(),
     val migrosFailed: Boolean = false,
     val migrosAddedMarkers: Set<String> = emptySet(),
+    val isSaving: Boolean = false,
+    // Whether food can be changed here, and why not (null when it can). Closed until the state is known.
+    val editAllowed: Boolean = false,
+    val readOnlyReason: String? = null,
 )
 
 /** Which sheet the food editor is: plain editing, or the read-only add-to-meal preview. */
@@ -587,8 +591,4 @@ internal fun FoodManagementUiState.withEditorFood(food: FD?, mode: FoodSheetMode
     mealPercentage = 100,
     mealPercentageText = "100",
     showEditor = true
-    val isSaving: Boolean = false,
-    // Whether food can be changed here, and why not (null when it can). Closed until the state is known.
-    val editAllowed: Boolean = false,
-    val readOnlyReason: String? = null,
 )

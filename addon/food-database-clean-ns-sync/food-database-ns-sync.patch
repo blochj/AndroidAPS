@@ -1,7 +1,7 @@
 From b365a5137f693bef70403b14eb72c7a1a6e69137 Mon Sep 17 00:00:00 2001
 From: Muse <muse@local>
 Date: Sun, 27 Dec 2026 18:03:32 +0000
-Subject: [PATCH 01/14] Food database: Swiss BLV offline import + Open Food
+Subject: [PATCH 01/15] Food database: Swiss BLV offline import + Open Food
  Facts search
 
 ---
@@ -2725,7 +2725,7 @@ index 0000000000..f613c08ba4
 From 8cb7fcadf19a51ed7377c40dc1e81a26ac11eb4e Mon Sep 17 00:00:00 2001
 From: Muse <muse@local>
 Date: Sun, 27 Dec 2026 18:18:57 +0000
-Subject: [PATCH 02/14] Food database: selector layout/scrolling fixes + Open
+Subject: [PATCH 02/15] Food database: selector layout/scrolling fixes + Open
  Food Facts search endpoint
 
 ---
@@ -3305,7 +3305,7 @@ index f613c08ba4..acbddb871b 100644
 From 51818df504912ce052319be3957d289b4edb6fc6 Mon Sep 17 00:00:00 2001
 From: Muse <muse@local>
 Date: Sun, 27 Dec 2026 20:44:24 +0000
-Subject: [PATCH 03/14] Food database: camera barcode scan for Open Food Facts
+Subject: [PATCH 03/15] Food database: camera barcode scan for Open Food Facts
 
 ---
  ui/build.gradle.kts                           |   8 +
@@ -3968,7 +3968,7 @@ index 0000000000..1fc6af0203
 From ff6f39ac56b33f0f7ce7d5f46318af646d2eb87e Mon Sep 17 00:00:00 2001
 From: Muse <muse@local>
 Date: Mon, 28 Dec 2026 16:24:03 +0000
-Subject: [PATCH 04/14] CI: optional buildLabel for Branch CI (Drive folder/APK
+Subject: [PATCH 04/15] CI: optional buildLabel for Branch CI (Drive folder/APK
  naming)
 
 ---
@@ -4076,7 +4076,7 @@ index 9973b12ef1..298e156ed4 100644
 From 09817aefa4636396d1d5801f41d65a0f4ed6ed42 Mon Sep 17 00:00:00 2001
 From: Muse <muse@local>
 Date: Mon, 28 Dec 2026 16:24:13 +0000
-Subject: [PATCH 05/14] Food database: German strings for BLV import + Open
+Subject: [PATCH 05/15] Food database: German strings for BLV import + Open
  Food Facts
 
 ---
@@ -4120,7 +4120,7 @@ index 00f6b2cf3d..f40a672ef9 100644
 From fbe5a34fd5cf6023d23d5081f7ef5151b944060e Mon Sep 17 00:00:00 2001
 From: Muse <muse@local>
 Date: Mon, 28 Dec 2026 16:27:48 +0000
-Subject: [PATCH 06/14] Food: multi-food meal with percentage in bolus wizard +
+Subject: [PATCH 06/15] Food: multi-food meal with percentage in bolus wizard +
  GI category (#5868)
 
 ---
@@ -5427,7 +5427,7 @@ index 0000000000..36408f0a70
 From 4f76fa49af4539bcaee106a553b347233090f004 Mon Sep 17 00:00:00 2001
 From: Muse <muse@local>
 Date: Sun, 27 Dec 2026 18:22:21 +0000
-Subject: [PATCH 07/14] Tests: meal CHO total and note reach BolusWizard.doCalc
+Subject: [PATCH 07/15] Tests: meal CHO total and note reach BolusWizard.doCalc
  (BLV + OFF example)
 
 ViewModel-level: first item via encoded nav argument (Weissbrot 49g
@@ -5605,7 +5605,7 @@ index 1f5d711578..0ac9d374cc 100644
 From 37a47256403bfaef7b6f9128c78506d5f9cfcd78 Mon Sep 17 00:00:00 2001
 From: Muse <muse@local>
 Date: Mon, 28 Dec 2026 16:27:53 +0000
-Subject: [PATCH 08/14] Food: German strings for multi-food meal + GI
+Subject: [PATCH 08/15] Food: German strings for multi-food meal + GI
 
 ---
  .../androidMain/res/values-de-rDE/strings.xml | 27 +++++++++++++++++++
@@ -5654,7 +5654,7 @@ index f40a672ef9..ada6bc4786 100644
 From 3808a00d99aa0c70e0ee1ae8619c87566d0dc6cf Mon Sep 17 00:00:00 2001
 From: Milos Kozak <m.kozak@sysop.cz>
 Date: Thu, 17 Dec 2026 16:57:33 +0100
-Subject: [PATCH 09/14] NSClient: a food change in Nightscout comes to the
+Subject: [PATCH 09/15] NSClient: a food change in Nightscout comes to the
  phone without a full sync (#5675)
 
 Nightscout names the food collection "food": on the /storage socket, in
@@ -6723,7 +6723,7 @@ index 8cbd8532f5..5771c959fa 100644
 From 54e08945bcf9f383dcad0501f9db9a3f1c0cf4c0 Mon Sep 17 00:00:00 2001
 From: Milos Kozak <m.kozak@sysop.cz>
 Date: Thu, 17 Dec 2026 16:57:54 +0100
-Subject: [PATCH 10/14] Food: the master is the only phone that writes food to
+Subject: [PATCH 10/15] Food: the master is the only phone that writes food to
  Nightscout, a client changes food through the master
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -9330,7 +9330,7 @@ index ff9182906c..bc23830df2 100644
 From 65269ea72385b80acace5419a5123ba563105789 Mon Sep 17 00:00:00 2001
 From: Muse <muse@local>
 Date: Mon, 28 Dec 2026 19:15:34 +0000
-Subject: [PATCH 11/14] NSClient: raise food download cap to 2000 for BLV
+Subject: [PATCH 11/15] NSClient: raise food download cap to 2000 for BLV
  import
 
 ---
@@ -9408,7 +9408,7 @@ index bb6a088682..5100f7936b 100644
 From 1de91462c4d71a504ccb43f4be30819ab88208cf Mon Sep 17 00:00:00 2001
 From: Muse <muse@local>
 Date: Mon, 28 Dec 2026 19:15:45 +0000
-Subject: [PATCH 12/14] Food sync: German strings for master food + old
+Subject: [PATCH 12/15] Food sync: German strings for master food + old
  Nightscout notice
 
 ---
@@ -9463,7 +9463,7 @@ index 0a297c3a25..639501cd25 100644
 From a22b96739f286515bb9381cf201a94ed6c600a44 Mon Sep 17 00:00:00 2001
 From: blochj <jona_bloch@hotmail.com>
 Date: Mon, 28 Dec 2026 20:00:04 +0000
-Subject: [PATCH 13/14] Food: Migros fallback search when Open Food Facts finds
+Subject: [PATCH 13/15] Food: Migros fallback search when Open Food Facts finds
  nothing
 
 ---
@@ -10253,7 +10253,7 @@ index acbddb871b..570ec510c1 100644
 From d00317613d4ec86d1b262b12872c56c907959c65 Mon Sep 17 00:00:00 2001
 From: Muse <muse@local>
 Date: Mon, 28 Dec 2026 20:02:39 +0000
-Subject: [PATCH 14/14] Fix compile: snackbar imports + appScope launch for
+Subject: [PATCH 14/15] Fix compile: snackbar imports + appScope launch for
  deleted foods
 
 ---
@@ -10299,6 +10299,44 @@ index bdc64728e3..249a60d23a 100644
  import app.aaps.core.ui.compose.consumeOverscroll
  import app.aaps.core.ui.compose.dialogs.RecordRemovalDialog
  import app.aaps.core.ui.compose.qrScannerAvailable
+-- 
+2.43.0
+
+
+From 35fb7acdb459e90fda9ce84127b3b35462f0118d Mon Sep 17 00:00:00 2001
+From: Muse <muse@local>
+Date: Mon, 28 Dec 2026 20:22:12 +0000
+Subject: [PATCH 15/15] Fix compile: move editAllowed/isSaving/readOnlyReason
+ into FoodManagementUiState
+
+---
+ .../ui/compose/foodManagement/FoodManagementViewModel.kt  | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/ui/src/commonMain/kotlin/app/aaps/ui/compose/foodManagement/FoodManagementViewModel.kt b/ui/src/commonMain/kotlin/app/aaps/ui/compose/foodManagement/FoodManagementViewModel.kt
+index 3b3670be2a..22b97f1112 100644
+--- a/ui/src/commonMain/kotlin/app/aaps/ui/compose/foodManagement/FoodManagementViewModel.kt
++++ b/ui/src/commonMain/kotlin/app/aaps/ui/compose/foodManagement/FoodManagementViewModel.kt
+@@ -559,6 +559,10 @@ data class FoodManagementUiState(
+     val migrosResults: List<MigrosProduct> = emptyList(),
+     val migrosFailed: Boolean = false,
+     val migrosAddedMarkers: Set<String> = emptySet(),
++    val isSaving: Boolean = false,
++    // Whether food can be changed here, and why not (null when it can). Closed until the state is known.
++    val editAllowed: Boolean = false,
++    val readOnlyReason: String? = null,
+ )
+ 
+ /** Which sheet the food editor is: plain editing, or the read-only add-to-meal preview. */
+@@ -587,8 +591,4 @@ internal fun FoodManagementUiState.withEditorFood(food: FD?, mode: FoodSheetMode
+     mealPercentage = 100,
+     mealPercentageText = "100",
+     showEditor = true
+-    val isSaving: Boolean = false,
+-    // Whether food can be changed here, and why not (null when it can). Closed until the state is known.
+-    val editAllowed: Boolean = false,
+-    val readOnlyReason: String? = null,
+ )
 -- 
 2.43.0
 
