@@ -34,6 +34,7 @@ class ObjectivesScreenTest {
     private lateinit var unstartLabel: String
     private lateinit var unfinishLabel: String
     private lateinit var hintLabel: String
+    private lateinit var advanceLabel: String
 
     @Before
     fun setUp() {
@@ -48,6 +49,7 @@ class ObjectivesScreenTest {
         unstartLabel = ctx.getString(ConstraintsStringIds.idOf("objectives_button_unstart")!!)
         unfinishLabel = ctx.getString(ConstraintsStringIds.idOf("objectives_button_unfinish")!!)
         hintLabel = ctx.getString(ConstraintsStringIds.idOf("objectives_show_hint")!!)
+        advanceLabel = ctx.getString(ConstraintsStringIds.idOf("objectives_button_advance")!!)
     }
 
     private fun objective(
@@ -75,7 +77,8 @@ class ObjectivesScreenTest {
         totalTaskCount = totalTaskCount,
         progress = progress,
         learned = learned,
-        canStart = state == ObjectiveState.NOT_STARTED
+        canStart = state == ObjectiveState.NOT_STARTED,
+        canAdvance = state == ObjectiveState.NOT_STARTED || state == ObjectiveState.STARTED
     )
 
     private fun task(
@@ -98,7 +101,8 @@ class ObjectivesScreenTest {
     private fun setContent(
         state: ObjectivesUiState,
         onOpenExam: (Int, Int) -> Unit = { _, _ -> },
-        onInvokeUITask: (Int, Int) -> Unit = { _, _ -> }
+        onInvokeUITask: (Int, Int) -> Unit = { _, _ -> },
+        onAdvance: (Int) -> Unit = {}
     ) {
         compose.setContent {
             MaterialTheme {
@@ -108,6 +112,7 @@ class ObjectivesScreenTest {
                     onReset = {},
                     onStart = {},
                     onVerify = {},
+                    onAdvance = onAdvance,
                     onRequestUnstart = {},
                     onUnfinish = {},
                     onShowLearned = {},
@@ -517,5 +522,20 @@ class ObjectivesScreenTest {
         )
 
         compose.onNodeWithText(learnedLabel).assertDoesNotExist()
+    }
+
+    @Test
+    fun notStartedObjective_advanceButtonAdvancesInOneClick() {
+        var advanced = -1
+        setContent(
+            ObjectivesUiState(
+                objectives = listOf(
+                    objective(index = 0, state = ObjectiveState.NOT_STARTED, title = "Objective 1")
+                )
+            ),
+            onAdvance = { advanced = it }
+        )
+        compose.onNodeWithText(advanceLabel).assertIsDisplayed().performClick()
+        assertThat(advanced).isEqualTo(0)
     }
 }
