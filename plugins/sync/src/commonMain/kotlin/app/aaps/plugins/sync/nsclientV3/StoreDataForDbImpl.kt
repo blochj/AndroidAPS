@@ -96,6 +96,7 @@ class StoreDataForDbImpl(
 
     internal val deleteTreatment = SyncedList<String>()
     private val deleteGlucoseValue = SyncedList<String>()
+    private val deleteFood = SyncedList<String>()
 
     private val inserted = SyncedCounters()
     private val updated = SyncedCounters()
@@ -187,14 +188,13 @@ class StoreDataForDbImpl(
     }
 
     override suspend fun storeFoodsToDb() = treatmentsMutex.withLock {
-        foods.snapshotAndClear()?.let { batch ->
-            val result = persistenceLayer.syncNsFood(batch.toMutableList())
-            updated.add(FD::class.label, result.updated.size)
-            inserted.add(FD::class.label, result.inserted.size)
-            nsIdUpdated.add(FD::class.label, result.invalidated.size)
-            sendLog("Food", FD::class.label)
-            delay(pause)
-        }
+        val batch = foods.snapshotAndClear() ?: return@withLock
+        val result = persistenceLayer.syncNsFood(batch.toMutableList())
+        updated.add(FD::class.label, result.updated.size)
+        inserted.add(FD::class.label, result.inserted.size)
+        invalidated.add(FD::class.label, result.invalidated.size)
+        sendLog("Food", FD::class.label)
+        delay(pause)
         nsClientRepository.addLog("● DONE PROCESSING FOOD", "")
     }
 
@@ -510,6 +510,21 @@ class StoreDataForDbImpl(
     override fun addToNsIdFoods(payload: FD): Boolean = nsIdFoods.add(payload)
     override fun addToDeleteTreatment(payload: String): Boolean = deleteTreatment.add(payload)
     override fun addToDeleteGlucoseValue(payload: String): Boolean = deleteGlucoseValue.add(payload)
+    override fun addToDeleteFood(payload: String): Boolean = deleteFood.add(payload)
+
+    /** Foods removed in Nightscout. Unlike a treatment, this applies on a master too: the food database is shared. */
+    override suspend fun updateDeletedFoodsInDb() = treatmentsMutex.withLock {
+        val ids = deleteFood.snapshotAndClear() ?: return@withLock
+        // A short list, so one read finds all of them: there is no look-up of a food by its Nightscout id.
+        val foods = persistenceLayer.getFoods()
+        ids.forEach { id ->
+            foods.firstOrNull { it.ids.nightscoutId == id }?.let { food ->
+                val result = persistenceLayer.invalidateFood(food.id, Action.FOOD_REMOVED, Sources.NSClient)
+                invalidated.add(FD::class.label, result.invalidated.size)
+                sendLog("Food", FD::class.label)
+            }
+        }
+    }
 
     override suspend fun updateDeletedGlucoseValuesInDb() = bgMutex.withLock {
         val ids = deleteGlucoseValue.snapshotAndClear() ?: return@withLock
