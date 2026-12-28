@@ -4,7 +4,8 @@ Branch `food-database-clean-ns-sync` = master (4.0.1, `9c8787b`)
 + `food-database-clean` addon (Swiss BLV offline import, Open Food Facts online
 search + camera barcode, multi-meal %/GI)
 + Nightscout food sync backported from upstream dev (4.0.2)
-+ food download cap 2,000.
++ food download cap 2,000
++ Migros fallback search (unofficial guest endpoints).
 
 **Requires Nightscout >= 15.0.9.** Older Nightscout gets a notice naming both
 versions; sync continues, but food changes made in the Nightscout food editor
@@ -30,6 +31,22 @@ Upstream commits cherry-picked (dev head `5e1f84c` verified):
   (`FoodSave` batches, BLV chunked 100/batch), buttons disabled when food is
   read-only on that phone, GI category carried in `FoodSave`/DTO/mapping and
   stored by the master. German strings for the new texts.
+
+## Migros fallback
+
+Online search order: Open Food Facts first; only when it finds nothing or
+fails, migros.ch is searched (name or barcode) and results are shown under a
+"Migros" header. No official Migros API exists; this uses the website's guest
+endpoints (guest token header `leshopch`, onesearch v5 search -> productIds,
+product-display v2 product-detail nutrition table), shapes per the community
+migros-api-wrapper. It can break at any time — failures only show a note,
+Open Food Facts is unaffected. Barcode results are kept only on exact GTIN
+match. Added foods: portion 100 g/ml, whole grams, Migros category,
+subCategory marker `Migros:<gtin>` for dedupe, GI empty, added through the
+master (`FoodSave`) like OFF products, so they sync to followers. Only the
+typed query/barcode leaves the phone. Verified: guest endpoint answers from
+the user's phone (datacenter IPs get Cloudflare 403); live search/detail
+parsing still needs the on-device test.
 
 ## Excluded (deliberately not imported)
 
@@ -74,7 +91,7 @@ v1 until a major change; AAPS version stays in folder/APK name, e.g.
 
 ## Touchpoints (future conflict points)
 
-Addon: FoodManagementScreen/ViewModel, WizardDialog*, AppNavGraph/AppRoute,
+Addon: FoodManagementScreen/ViewModel, OpenFoodFactsClient, MigrosClient, WizardDialog*, AppNavGraph/AppRoute,
 EN+DE strings, AndroidManifest, ui/build.gradle.kts, branch-ci.yml.
 Sync: DataSyncSelectorV3, NSClientV3Plugin, StoreDataForDbImpl,
 LoadFoodsRunner/LoadStatusRunner, NsFrameHandler/NsConnectHandler,
@@ -89,4 +106,5 @@ No Java/emulator locally: compile and tests (included, not executed) need
 Branch CI. Real sync needs Nightscout >= 15.0.9 with master + paired
 Caregiver follower: first BLV upload volume/time, follower download of
 1,246 foods under the 2,000 cap, client add/edit/remove through master,
-socket echo de-duplication, old-Nightscout notice.
+socket echo de-duplication, old-Nightscout notice. Migros live calls only
+work from the phone (guest token, search, detail nutrition parsing).
