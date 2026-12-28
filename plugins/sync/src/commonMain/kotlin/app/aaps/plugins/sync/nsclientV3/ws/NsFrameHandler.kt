@@ -138,7 +138,7 @@ class NsFrameHandler(
                 storeDataForDb.requestStoreTreatments(fullSync = false)
             }
 
-            "foods"        -> decode(collection, raw) { docString.toNSFood() }?.let {
+            "food"         -> decode(collection, raw) { docString.toNSFood() }?.let {
                 nsIncomingDataProcessor().processFood(listOf(it))
                 storeDataForDb.requestStoreFoods()
             }
@@ -218,6 +218,12 @@ class NsFrameHandler(
             "entries"    -> if (nsIncomingDataProcessor().acceptsGlucose(doFullSync = false)) {
                 storeDataForDb.addToDeleteGlucoseValue(identifier)
                 storeDataForDb.requestUpdateDeletedGlucoseValues()
+            }
+
+            // The food database is shared through Nightscout, on a master too: a food removed there goes here as well.
+            "food"       -> {
+                storeDataForDb.addToDeleteFood(identifier)
+                store { updateDeletedFoodsInDb() }
             }
         }
     }
