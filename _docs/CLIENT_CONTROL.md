@@ -172,6 +172,9 @@ The master's client-control switch (`BooleanKey.HardenedMode`, still stored as `
 - **Stored at pairing.** Unset, the switch is on only in simple mode. On Pending → Active the master stores the value in use, so leaving simple mode later does not silently turn client control off. At master start the same is done once for clients paired before this existed (`storeClientControlSwitchIfUnset`).
 - **A WebSocket that does not work.** Data still arrives: the 5-minute tick polls whenever the socket is not connected (`NSClientV3Plugin.needsPolling`), not only when the setting is off. Client control itself needs a working WebSocket (a command is valid for seconds, a poll comes minutes later). The way out for such a host: leave simple mode, turn the switch off, then turn the WebSocket off.
 - **UI.** "Hardened mode on" with an (i) explanation on the Authorized clients screen (master, every mode; the switch row itself is hidden in simple mode) and on the client's pairing screen. The setup wizard shows the explanation instead of the button to the "accept from Nightscout" settings.
+- **Food.** The master is the only phone that writes food to Nightscout. A client sends its change to the master (`BatchAction.FoodSave`, `Remove(FOOD)`, §4), the master stores it, and the upload shares it. The master also takes food from Nightscout, so it gets the socket echo of its own upload, often before the answer to the POST has stored the new id. `SyncNsFoodTransaction` then gives the id to the stored valid food that has no id and the same values, instead of adding the food again. A food added in the Nightscout food editor arrives on every phone. A food deleted there stays on the master (known limit): the master does not remove foods that a list no longer has. A client drops it at its next whole read. Each food read is the whole list, done when `/lastModified` says the collection changed. A client removes the foods that a whole list (more than 0, less than the limit) no longer has. The master does not do this.
+- **Nightscout 15.0.9 is the oldest supported version** (`Config.SUPPORTED_NS_VERSION`), because of food: before it, a change made in the Nightscout food editor got no `srvModified`, so AAPS did not see it, and the editor still showed foods that AAPS had removed (#5675). Food has no version check of its own.
+- **Old Nightscout notice.** `LoadStatusRunner` compares the version in the status with `Config.SUPPORTED_NS_VERSION` and posts `NotificationId.OLD_NS` when it is older. The notice names both versions. The sync goes on. A version that cannot be read gets no notice.
 
 ### 2.10 Client roles
 
@@ -181,7 +184,7 @@ Each paired client has a role, set on the master. The roles are a ladder (`Clien
 |---|---|---|
 | `ReadOnly` | Read-only | nothing; it sees everything, and `Hello`/`Ping` still work, so it stays paired and shows online |
 | `MealAssistant` | Meals | bolus, wizard, QuickWizard, carbs and eCarbs, stop a bolus, dismiss the bolus-failed alarm |
-| `Caregiver` | Caregiver | every command except setting preferences: temp targets, profile switch, running mode, TBR and extended bolus, careportal and device events, scenes, deletes, calibration |
+| `Caregiver` | Caregiver | every command except setting preferences: temp targets, profile switch, running mode, TBR and extended bolus, careportal and device events, scenes, deletes, calibration, food |
 | `Admin` | Admin | also defines presets and changes synced settings (`PreferencesUpdate`) |
 
 This is a simpler form of the per-permission idea in issue #5348. One thing that issue asks for is not possible: carbs plus temp target without bolus (a meal assistant cannot set a temp target).
@@ -195,7 +198,6 @@ This is a simpler form of the per-permission idea in issue #5348. One thing that
 
 Not covered yet:
 
-- Food is written to the local database, not through the master.
 - Three watch paths still write locally on the client, and the watch does not know the role (the master still refuses, so the user sees the refusal, not a hidden button).
 - Going back to a build without roles makes the master stop checking them (fail open). A role only exists in builds that check it.
 
@@ -334,7 +336,8 @@ All confirmation builders live on the master in `MasterActionExecutorImpl`: `bui
 | Calibration | `BatchAction.Calibration(glucoseMgdl)` | two-step | the master checks the conditions and pairs the value with **its** latest sensor reading, so the loop's BG is calibrated; refusal texts are built on the master |
 | **Remove records** (every list screen: treatments tabs, BG, calibration) | `BatchAction.Remove(kind, refs)` | two-step | only **Nightscout ids** travel; the master finds, describes and removes its own copies and the change comes back through NS. The client never removes anything itself. A record the master does not have is not removed and the confirmation says so (all missing → refused). Known limit: when xDrip uploads BG and AAPS on the master does not, the master's BG has no NS id, so a client cannot remove BG |
 | Remove "AndroidAPS started" events | `BatchAction.RemoveStartEvents` | two-step | matched by the master's own text (the events carry it in the master's language) |
-| Food | — | off-relay | not uploaded by NSCv3 on any role |
+| Food add / change | `BatchAction.FoodSave(food, values)` | two-step | the master stores it and uploads it, so it is the only phone that writes food to NS. Saving the editor is the confirmation (no dialog). Only the **Nightscout id** of the food travels; a change of a food the master does not have is refused (it would bring back a removed food). The master keeps what the screen does not show (`gi`) |
+| Food remove | `BatchAction.Remove(FOOD, refs)` | two-step | as the other removals, with the confirmation dialog |
 | "Sensor change detected" notice (calibration) | — | master only | its button writes a sensor change, so a client does not post the notice; the master sees the same BG gap |
 | Autotune profile switch | — | master only | the button is hidden on a client; copying the tuned profile into the (synced) profile store still works |
 | **Garmin** carbs, pump connect / disconnect | — | master only | a client only shows values on the watch; it refuses these and says so in a phone notification (the watch cannot show why). Heart rate is still stored locally, like Wear |
