@@ -223,7 +223,7 @@ class NsFrameHandler(
             // The food database is shared through Nightscout, on a master too: a food removed there goes here as well.
             "food"       -> {
                 storeDataForDb.addToDeleteFood(identifier)
-                store { updateDeletedFoodsInDb() }
+                appScope.launch { storeDataForDb.updateDeletedFoodsInDb() }
             }
         }
     }
