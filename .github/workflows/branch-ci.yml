@@ -17,6 +17,11 @@ on:
           - aapsclient2Debug
           - pumpcontrolRelease
           - pumpcontrolDebug
+      buildLabel:
+        description: 'Optional build label, e.g. UI-Jona v2 (APKs and Drive folder include it plus the version)'
+        required: false
+        default: ''
+        type: string
 
 jobs:
   build:
@@ -183,6 +188,8 @@ jobs:
           echo "VERSION_SUFFIX=$VERSION_SUFFIX" >> $GITHUB_ENV
 
       - name: Extract VERSION
+        env:
+          BUILD_LABEL_INPUT: ${{ inputs.buildLabel }}
         run: |
           BRANCH_NAME=$(git rev-parse --abbrev-ref HEAD)
           if echo "$BRANCH_NAME" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
@@ -191,6 +198,23 @@ jobs:
             VERSION=$(grep 'val appVersion' buildSrc/src/main/kotlin/Versions.kt | awk -F '"' '{print $2}')
           fi
           echo "VERSION=$VERSION" >> $GITHUB_ENV
+          # Optional build label (e.g. "UI-Jona v2"): Drive folder "UI-Jona v2 - 4.0.1",
+          # APKs "aaps-UI-Jona-v2-4.0.1.apk". Empty label keeps the existing naming.
+          BUILD_LABEL=$(printf '%s' "$BUILD_LABEL_INPUT" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/["\\]//g')
+          LABEL_SLUG=$(printf '%s' "$BUILD_LABEL" | sed -E 's/[[:space:]]+/-/g; s/[^A-Za-z0-9._-]//g; s/-+/-/g; s/^-+//; s/-+$//')
+          if [ -n "$LABEL_SLUG" ]; then
+            DRIVE_FOLDER_NAME="$BUILD_LABEL - $VERSION"
+            APK_NAME="aaps-$LABEL_SLUG-$VERSION$VERSION_SUFFIX.apk"
+            WEAR_APK_NAME="aaps-wear-$LABEL_SLUG-$VERSION$VERSION_SUFFIX.apk"
+          else
+            DRIVE_FOLDER_NAME="$VERSION"
+            APK_NAME="aaps-$VERSION$VERSION_SUFFIX.apk"
+            WEAR_APK_NAME="aaps-wear-$VERSION$VERSION_SUFFIX.apk"
+          fi
+          echo "DRIVE_FOLDER_NAME=$DRIVE_FOLDER_NAME" >> $GITHUB_ENV
+          echo "APK_NAME=$APK_NAME" >> $GITHUB_ENV
+          echo "WEAR_APK_NAME=$WEAR_APK_NAME" >> $GITHUB_ENV
+          echo "Drive folder: AAPS/$DRIVE_FOLDER_NAME, APKs: $APK_NAME, $WEAR_APK_NAME"
 
       - name: Set up JDK
         uses: actions/setup-java@v5
@@ -219,8 +243,8 @@ jobs:
 
       - name: Rename APKs with version
         run: |
-          mv app/build/outputs/apk/${{ env.VARIANT_FLAVOR }}/${{ env.VARIANT_TYPE }}/*.apk aaps-${{ env.VERSION }}${{ env.VERSION_SUFFIX }}.apk
-          mv wear/build/outputs/apk/${{ env.VARIANT_FLAVOR }}/${{ env.VARIANT_TYPE }}/*.apk aaps-wear-${{ env.VERSION }}${{ env.VERSION_SUFFIX }}.apk
+          mv app/build/outputs/apk/${{ env.VARIANT_FLAVOR }}/${{ env.VARIANT_TYPE }}/*.apk "${{ env.APK_NAME }}"
+          mv wear/build/outputs/apk/${{ env.VARIANT_FLAVOR }}/${{ env.VARIANT_TYPE }}/*.apk "${{ env.WEAR_APK_NAME }}"
 
       - name: Upload APKs to Google Drive
         run: |
@@ -244,17 +268,19 @@ jobs:
             echo "📂 Found AAPS folder: $AAPS_FOLDER_ID"
           fi
 
-          echo "📁 Checking or creating version folder: $VERSION"
+          echo "📁 Checking or creating version folder: $DRIVE_FOLDER_NAME"
+          FOLDER_QUERY="name='${DRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and '$AAPS_FOLDER_ID' in parents and trashed=false"
+          ENCODED_FOLDER_QUERY=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "$FOLDER_QUERY")
           VERSION_FOLDER_ID=$(curl -s -X GET \
             -H "Authorization: Bearer $ACCESS_TOKEN" \
-            "https://www.googleapis.com/drive/v3/files?q=name='${VERSION}'+and+mimeType='application/vnd.google-apps.folder'+and+'$AAPS_FOLDER_ID'+in+parents+and+trashed=false" \
+            "https://www.googleapis.com/drive/v3/files?q=${ENCODED_FOLDER_QUERY}" \
             | jq -r '.files[0].id')
 
           if [ "$VERSION_FOLDER_ID" == "null" ] || [ -z "$VERSION_FOLDER_ID" ]; then
             VERSION_FOLDER_ID=$(curl -s -X POST \
               -H "Authorization: Bearer $ACCESS_TOKEN" \
               -H "Content-Type: application/json" \
-              -d "{\"name\": \"${VERSION}\", \"mimeType\": \"application/vnd.google-apps.folder\", \"parents\": [\"$AAPS_FOLDER_ID\"]}" \
+              -d "$(jq -n --arg name "$DRIVE_FOLDER_NAME" --arg parent "$AAPS_FOLDER_ID" '{name: $name, mimeType: "application/vnd.google-apps.folder", parents: [$parent]}')" \
               "https://www.googleapis.com/drive/v3/files" | jq -r '.id')
             echo "📂 Created version folder: $VERSION_FOLDER_ID"
           else
@@ -302,8 +328,8 @@ jobs:
             echo "✅ Uploaded: $NAME"
           }
 
-          upload_to_gdrive "aaps-${VERSION}${VERSION_SUFFIX}.apk" "aaps-${VERSION}${VERSION_SUFFIX}.apk"
-          upload_to_gdrive "aaps-wear-${VERSION}${VERSION_SUFFIX}.apk" "aaps-wear-${VERSION}${VERSION_SUFFIX}.apk"
+          upload_to_gdrive "$APK_NAME" "$APK_NAME"
+          upload_to_gdrive "$WEAR_APK_NAME" "$WEAR_APK_NAME"
 
           echo "🎉 APKs successfully uploaded to Google Drive!"
 
