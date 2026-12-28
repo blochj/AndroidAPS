@@ -82,6 +82,33 @@ class ObjectivesPlugin(
         preferences.put(BooleanNonKey.ObjectivesScaleUsed, false)
     }
 
+    /**
+     * Manually advance the current objective with one click, regardless of its tasks, exam
+     * questions or waiting time. This writes the same started/accomplished timestamps normal
+     * Start + Verify write, so every gate that reads them (loop invocation, LGS, closed loop,
+     * autosens, SMB, automation, concentration) lifts exactly as after normal completion.
+     * The next objective is started at the same time, because several gates key on the next
+     * objective being started: without that, clicking through would leave them closed until a
+     * separate Start. Sequential only: a locked objective (prior ones not accomplished) and an
+     * already accomplished one do not advance. Returns true when the objective advanced.
+     *
+     * Deliberately no NTP check: normal Verify uses NTP true time to prove the waiting time
+     * elapsed, and manual advance exists to waive that wait, so requiring network time would
+     * reintroduce the limitation. Timestamps are device time, as in the fake-mode verify path.
+     */
+    fun advanceObjective(position: Int, now: Long): Boolean {
+        val objective = objectives.getOrNull(position) ?: return false
+        if (objective.isAccomplished || !allPriorAccomplished(position)) return false
+        if (!objective.isStarted) objective.startedOn = now - 2000
+        // -1000ms: isAccomplished compares strictly against now, so this reads accomplished
+        // immediately, exactly as the normal verify path writes it.
+        objective.accomplishedOn = now - 1000
+        objectives.getOrNull(position + 1)?.let { next ->
+            if (!next.isStarted && !next.isAccomplished) next.startedOn = now - 500
+        }
+        return true
+    }
+
     fun allPriorAccomplished(position: Int): Boolean {
         var accomplished = true
         for (i in 0 until position) {
