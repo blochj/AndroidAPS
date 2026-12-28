@@ -12,19 +12,28 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
@@ -35,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -45,11 +55,16 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.aaps.core.data.model.FD
@@ -60,20 +75,25 @@ import app.aaps.core.ui.compose.AapsSpacing
 import app.aaps.core.ui.compose.AapsTopAppBar
 import app.aaps.core.ui.compose.LocalSnackbarHostState
 import app.aaps.core.ui.compose.consumeOverscroll
+import app.aaps.core.ui.compose.qrScannerAvailable
 import app.aaps.core.ui.compose.icons.IcCalculator
 import app.aaps.core.ui.compose.stringResource
+import app.aaps.ui.UiStrings
+import app.aaps.ui.compose.wizardDialog.WizardMealItem
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FoodManagementScreen(
     viewModel: FoodManagementViewModel,
     onNavigateBack: () -> Unit,
-    onNavigateToWizard: (carbs: Int, name: String) -> Unit = { _, _ -> },
+    onNavigateToWizard: (WizardMealItem) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val filteredFoods by viewModel.filteredFoods.collectAsStateWithLifecycle()
     val filteredSubCategories by viewModel.filteredSubCategories.collectAsStateWithLifecycle()
     val snackbarHostState = LocalSnackbarHostState.current
+    var showBlvDialog by remember { mutableStateOf(false) }
+    var showOffSheet by remember { mutableStateOf(false) }
     val undoLabel = stringResource(CoreUiStrings.undo)
     val deletedLabel = stringResource(CoreUiStrings.food_deleted)
 
@@ -90,6 +110,20 @@ fun FoodManagementScreen(
             } else {
                 viewModel.clearUndo()
             }
+        }
+    }
+
+    // BLV import result
+    val blvResult = state.blvImportResult
+    val blvResultText = when {
+        blvResult == null -> null
+        blvResult.first < 0 -> stringResource(UiStrings.food_import_failed)
+        else -> stringResource(UiStrings.food_import_result, blvResult.first, blvResult.second)
+    }
+    LaunchedEffect(blvResultText) {
+        if (blvResultText != null) {
+            snackbarHostState.showSnackbar(blvResultText, duration = SnackbarDuration.Long)
+            viewModel.clearBlvImportResult()
         }
     }
 
@@ -120,38 +154,80 @@ fun FoodManagementScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Filter chips
+            // Food databases: bundled Swiss BLV import + Open Food Facts online search
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AapsSpacing.extraLarge, vertical = AapsSpacing.small),
+                horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
+            ) {
+                OutlinedButton(
+                    onClick = { showBlvDialog = true },
+                    enabled = !state.blvImporting,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = AapsSpacing.large, vertical = AapsSpacing.small)
+                ) {
+                    Text(
+                        text = if (state.blvImporting) {
+                            stringResource(UiStrings.food_import_running, state.blvImportProgress)
+                        } else {
+                            stringResource(UiStrings.food_import_blv)
+                        },
+                        maxLines = 1
+                    )
+                }
+                OutlinedButton(
+                    onClick = { showOffSheet = true },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = AapsSpacing.large, vertical = AapsSpacing.small)
+                ) {
+                    Text(stringResource(UiStrings.food_search_off_short), maxLines = 1)
+                }
+            }
+
+            // Filter chips: one horizontally scrollable row each, fixed height, so the
+            // 19 long BLV category names can never push the food list off screen (v2 bug).
             if (state.allCategories.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AapsSpacing.extraLarge),
+                val categoryListState = rememberLazyListState()
+                LaunchedEffect(state.filterCategory, state.allCategories) {
+                    val index = state.allCategories.indexOf(state.filterCategory)
+                    if (index >= 0) categoryListState.animateScrollToItem(index)
+                }
+                LazyRow(
+                    state = categoryListState,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = AapsSpacing.extraLarge),
                     horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
                 ) {
-                    state.allCategories.forEach { cat ->
+                    items(state.allCategories, key = { it }) { cat ->
                         FilterChip(
                             selected = state.filterCategory == cat,
                             onClick = {
                                 viewModel.setFilterCategory(if (state.filterCategory == cat) null else cat)
                             },
-                            label = { Text(cat) }
+                            label = { Text(cat, maxLines = 1) }
                         )
                     }
                 }
                 if (filteredSubCategories.isNotEmpty() && state.filterCategory != null) {
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = AapsSpacing.extraLarge),
+                    val subCategoryListState = rememberLazyListState()
+                    LaunchedEffect(state.filterSubCategory, filteredSubCategories) {
+                        val index = filteredSubCategories.indexOf(state.filterSubCategory)
+                        if (index >= 0) subCategoryListState.animateScrollToItem(index)
+                    }
+                    LazyRow(
+                        state = subCategoryListState,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = AapsSpacing.extraLarge),
                         horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
                     ) {
-                        filteredSubCategories.forEach { sub ->
+                        items(filteredSubCategories, key = { it }) { sub ->
                             FilterChip(
                                 selected = state.filterSubCategory == sub,
                                 onClick = {
                                     viewModel.setFilterSubCategory(if (state.filterSubCategory == sub) null else sub)
                                 },
-                                label = { Text(sub) }
+                                label = { Text(sub, maxLines = 1) }
                             )
                         }
                     }
@@ -160,11 +236,11 @@ fun FoodManagementScreen(
 
             // Food list
             if (state.isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
             } else if (filteredFoods.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(
                         text = stringResource(CoreUiStrings.no_data),
                         style = MaterialTheme.typography.bodyLarge,
@@ -173,7 +249,7 @@ fun FoodManagementScreen(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(bottom = AapsSpacing.fabClearance),
                     verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)
                 ) {
@@ -181,10 +257,54 @@ fun FoodManagementScreen(
                         FoodItem(
                             food = food,
                             onEdit = { viewModel.openEditor(food) },
-                            onCalculate = { onNavigateToWizard(food.carbs, food.name) }
+                            onCalculate = { viewModel.openAddToMeal(food) }
                         )
                     }
                 }
+            }
+        }
+
+        if (showBlvDialog) {
+            AlertDialog(
+                onDismissRequest = { showBlvDialog = false },
+                title = { Text(stringResource(UiStrings.food_import_blv_title)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(AapsSpacing.medium)) {
+                        Text(stringResource(UiStrings.food_import_blv_text, blvFoods.size))
+                        Text(
+                            text = stringResource(UiStrings.food_import_blv_source),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showBlvDialog = false
+                        viewModel.importSwissDatabase()
+                    }) { Text(stringResource(CoreUiStrings.import_btn)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showBlvDialog = false }) {
+                        Text(stringResource(CoreUiStrings.cancel))
+                    }
+                }
+            )
+        }
+
+        if (showOffSheet) {
+            val offSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { showOffSheet = false },
+                sheetState = offSheetState,
+            ) {
+                OpenFoodFactsContent(
+                    state = state,
+                    onQueryChange = viewModel::setOffQuery,
+                    onSearch = viewModel::searchOpenFoodFacts,
+                    onBarcodeScanned = viewModel::searchOffBarcode,
+                    onAdd = viewModel::addOffProduct
+                )
             }
         }
 
@@ -207,13 +327,156 @@ fun FoodManagementScreen(
                     onFatChange = viewModel::updateEditorFat,
                     onProteinChange = viewModel::updateEditorProtein,
                     onEnergyChange = viewModel::updateEditorEnergy,
+                    onGiChange = viewModel::updateEditorGi,
+                    onMealPercentageStep = viewModel::stepMealPercentage,
+                    onMealPercentageTextChange = viewModel::updateMealPercentageText,
+                    onEditFromPreview = viewModel::startEditingFromPreview,
+                    onAddToMeal = {
+                        focusManager.clearFocus()
+                        viewModel.mealItemForAdd()?.let { item ->
+                            viewModel.closeEditor()
+                            onNavigateToWizard(item)
+                        }
+                    },
                     onSave = { focusManager.clearFocus(); viewModel.saveFood() },
-                    onCancel = { focusManager.clearFocus(); viewModel.closeEditor() },
-                    onDelete = if (state.editorFood != null) {
+                    onCancel = { focusManager.clearFocus(); viewModel.cancelEditor() },
+                    onDelete = if (state.editorFood != null && state.editorMode == FoodSheetMode.EDIT) {
                         { focusManager.clearFocus(); viewModel.deleteAndCloseEditor() }
                     } else null,
                     isEditing = state.editorFood != null
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OpenFoodFactsContent(
+    state: FoodManagementUiState,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onBarcodeScanned: (String) -> Unit,
+    onAdd: (OffProduct) -> Unit,
+) {
+    var showScanner by remember { mutableStateOf(false) }
+    if (showScanner) {
+        // Scanner replaces the sheet content; the query/results stay in the ViewModel,
+        // so cancel/back returns to exactly what was there before.
+        FoodBarcodeScanner(
+            onScanned = { code ->
+                showScanner = false
+                onBarcodeScanned(code)
+            },
+            onCancel = { showScanner = false },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 420.dp)
+                .navigationBarsPadding()
+                .padding(horizontal = AapsSpacing.xxLarge)
+                .padding(bottom = AapsSpacing.xxLarge)
+        )
+        return
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = AapsSpacing.xxLarge)
+            .padding(bottom = AapsSpacing.xxLarge),
+        verticalArrangement = Arrangement.spacedBy(AapsSpacing.large)
+    ) {
+        Text(
+            text = stringResource(UiStrings.food_search_off),
+            style = MaterialTheme.typography.titleLarge
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = state.offQuery,
+                onValueChange = onQueryChange,
+                label = { Text(stringResource(UiStrings.food_search_off_hint)) },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch() })
+            )
+            Button(onClick = onSearch, enabled = !state.offSearching && state.offQuery.isNotBlank()) {
+                Icon(Icons.Filled.Search, contentDescription = stringResource(CoreUiStrings.search))
+            }
+            if (qrScannerAvailable) {
+                OutlinedButton(onClick = { showScanner = true }, enabled = !state.offSearching) {
+                    Icon(
+                        Icons.Filled.QrCodeScanner,
+                        contentDescription = stringResource(UiStrings.food_off_scan)
+                    )
+                    Spacer(Modifier.width(AapsSpacing.small))
+                    Text(stringResource(UiStrings.food_off_scan), maxLines = 1)
+                }
+            }
+        }
+        Text(
+            text = stringResource(UiStrings.food_search_off_source),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        when {
+            state.offSearching -> Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) { CircularProgressIndicator() }
+
+            state.offSearchError != null -> Text(
+                text = when (state.offSearchError) {
+                    OffSearchError.NETWORK -> stringResource(UiStrings.food_search_off_failed_network)
+                    OffSearchError.HTTP -> stringResource(
+                        UiStrings.food_search_off_failed_http, state.offSearchHttpStatus ?: 0
+                    )
+                    OffSearchError.BAD_RESPONSE -> stringResource(UiStrings.food_search_off_failed_bad)
+                },
+                color = MaterialTheme.colorScheme.error
+            )
+
+            state.offSearched && state.offResults.isEmpty() -> Text(
+                text = stringResource(UiStrings.food_search_off_empty)
+            )
+
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)
+            ) {
+                items(state.offResults, key = { it.code + it.name }) { product ->
+                    val added = product.code in state.offAddedCodes || product.alreadyStored(state.foods)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(product.displayName, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = product.carbs100?.let {
+                                    stringResource(UiStrings.food_off_per_100, formatScaled(it), product.unit)
+                                } ?: stringResource(UiStrings.food_off_no_carbs),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(
+                            onClick = { onAdd(product) },
+                            enabled = !added && product.carbs100 != null
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (added) UiStrings.food_off_added else UiStrings.food_off_add
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -252,6 +515,10 @@ private fun FoodItem(
                         if (isNotEmpty()) append(" · ")
                         append(food.category)
                         if (food.subCategory != null) append(" / ${food.subCategory}")
+                    }
+                    giLabel(food.gi)?.let {
+                        if (isNotEmpty()) append(" · ")
+                        append(it)
                     }
                 }
                 if (details.isNotEmpty()) {
@@ -305,6 +572,7 @@ private fun FoodItem(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FoodEditorContent(
     state: FoodManagementUiState,
@@ -318,10 +586,24 @@ internal fun FoodEditorContent(
     onProteinChange: (String) -> Unit,
     onEnergyChange: (String) -> Unit,
     onSave: () -> Unit,
+    onGiChange: (Int?) -> Unit = {},
+    onMealPercentageStep: (Int) -> Unit = {},
+    onMealPercentageTextChange: (String) -> Unit = {},
+    onEditFromPreview: () -> Unit = {},
+    onAddToMeal: () -> Unit = {},
     onCancel: () -> Unit,
     onDelete: (() -> Unit)?,
     isEditing: Boolean,
 ) {
+    val readOnly = state.editorReadOnly
+    val addToMeal = state.editorMode == FoodSheetMode.ADD_TO_MEAL
+    // In the preview the fields show the scaled values, greyed out; the stored values behind
+    // them are untouched, and Edit shows those again (#5868).
+    fun scaled(text: String): String {
+        if (!readOnly) return text
+        val value = text.toDoubleOrNull() ?: return text
+        return formatScaled(value * state.mealPercentage / 100.0)
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -334,9 +616,41 @@ internal fun FoodEditorContent(
         verticalArrangement = Arrangement.spacedBy(AapsSpacing.large)
     ) {
         Text(
-            text = stringResource(if (isEditing) CoreUiStrings.edit_food else CoreUiStrings.add_food),
+            text = stringResource(
+                when {
+                    readOnly  -> UiStrings.add_to_meal
+                    isEditing -> CoreUiStrings.edit_food
+                    else      -> CoreUiStrings.add_food
+                }
+            ),
             style = MaterialTheme.typography.titleLarge
         )
+
+        if (addToMeal) {
+            // Percentage preview: -/+ steppers of 5, or a typed value, 1-500% (#5868).
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium)
+            ) {
+                IconButton(onClick = { onMealPercentageStep(-5) }, enabled = readOnly) {
+                    Icon(Icons.Filled.Remove, contentDescription = stringResource(UiStrings.food_percentage_decrease))
+                }
+                OutlinedTextField(
+                    value = state.mealPercentageText,
+                    onValueChange = onMealPercentageTextChange,
+                    label = { Text(stringResource(UiStrings.food_percentage)) },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    enabled = readOnly,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    suffix = { Text("%") }
+                )
+                IconButton(onClick = { onMealPercentageStep(5) }, enabled = readOnly) {
+                    Icon(Icons.Filled.Add, contentDescription = stringResource(UiStrings.food_percentage_increase))
+                }
+            }
+        }
 
         OutlinedTextField(
             value = state.editorName,
@@ -344,6 +658,7 @@ internal fun FoodEditorContent(
             label = { Text(stringResource(CoreUiStrings.name)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            enabled = !readOnly,
             isError = state.editorSaveAttempted && state.editorName.isBlank()
         )
 
@@ -353,24 +668,27 @@ internal fun FoodEditorContent(
                 onValueChange = onCategoryChange,
                 label = { Text(stringResource(CoreUiStrings.category)) },
                 modifier = Modifier.weight(1f),
-                singleLine = true
+                singleLine = true,
+                enabled = !readOnly
             )
             OutlinedTextField(
                 value = state.editorSubCategory,
                 onValueChange = onSubCategoryChange,
                 label = { Text(stringResource(CoreUiStrings.subcategory)) },
                 modifier = Modifier.weight(1f),
-                singleLine = true
+                singleLine = true,
+                enabled = !readOnly
             )
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(AapsSpacing.large)) {
             OutlinedTextField(
-                value = state.editorPortion,
+                value = scaled(state.editorPortion),
                 onValueChange = onPortionChange,
                 label = { Text(stringResource(CoreUiStrings.portion)) },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
+                enabled = !readOnly,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
             )
             OutlinedTextField(
@@ -378,44 +696,73 @@ internal fun FoodEditorContent(
                 onValueChange = onUnitChange,
                 label = { Text(stringResource(CoreUiStrings.unit_label)) },
                 modifier = Modifier.weight(1f),
-                singleLine = true
+                singleLine = true,
+                enabled = !readOnly
             )
         }
 
         OutlinedTextField(
-            value = state.editorCarbs,
+            value = scaled(state.editorCarbs),
             onValueChange = onCarbsChange,
             label = { Text(stringResource(CoreUiStrings.label_carbs_g)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            enabled = !readOnly,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(AapsSpacing.large)) {
             OutlinedTextField(
-                value = state.editorFat,
+                value = scaled(state.editorFat),
                 onValueChange = onFatChange,
                 label = { Text(stringResource(CoreUiStrings.label_fat_g)) },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
+                enabled = !readOnly,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
             OutlinedTextField(
-                value = state.editorProtein,
+                value = scaled(state.editorProtein),
                 onValueChange = onProteinChange,
                 label = { Text(stringResource(CoreUiStrings.label_protein_g)) },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
+                enabled = !readOnly,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
             OutlinedTextField(
-                value = state.editorEnergy,
+                value = scaled(state.editorEnergy),
                 onValueChange = onEnergyChange,
                 label = { Text(stringResource(CoreUiStrings.label_energy_kj)) },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
+                enabled = !readOnly,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
+        }
+
+        // GI category (#5868): read-only in the preview, editable when editing.
+        Column(verticalArrangement = Arrangement.spacedBy(AapsSpacing.small)) {
+            Text(
+                text = stringResource(UiStrings.gi_category),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AapsSpacing.medium)) {
+                listOf(
+                    null to UiStrings.gi_none,
+                    1 to UiStrings.gi_low,
+                    2 to UiStrings.gi_medium,
+                    3 to UiStrings.gi_high
+                ).forEach { (value, label) ->
+                    FilterChip(
+                        selected = state.editorGi == value,
+                        onClick = { onGiChange(value) },
+                        enabled = !readOnly,
+                        label = { Text(stringResource(label)) }
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(AapsSpacing.medium))
@@ -440,13 +787,41 @@ internal fun FoodEditorContent(
                     Text(stringResource(CoreUiStrings.cancel))
                 }
                 Spacer(Modifier.width(AapsSpacing.medium))
-                TextButton(
-                    onClick = onSave,
-                    enabled = !state.editorSaveAttempted || state.editorName.isNotBlank()
-                ) {
-                    Text(stringResource(CoreUiStrings.save))
+                if (readOnly) {
+                    TextButton(onClick = onEditFromPreview) {
+                        Text(stringResource(UiStrings.edit))
+                    }
+                    Spacer(Modifier.width(AapsSpacing.medium))
+                    TextButton(onClick = onAddToMeal) {
+                        Text(stringResource(UiStrings.add_to_meal_action))
+                    }
+                } else {
+                    TextButton(
+                        onClick = onSave,
+                        enabled = !state.editorSaveAttempted || state.editorName.isNotBlank()
+                    ) {
+                        Text(stringResource(CoreUiStrings.save))
+                    }
                 }
             }
         }
     }
+}
+
+/** "GI low/medium/high" for a category, "GI <value>" for a stored value that is no category. */
+@Composable
+private fun giLabel(gi: Int?): String? = when (gi) {
+    null    -> null
+    1       -> stringResource(UiStrings.gi_low_label)
+    2       -> stringResource(UiStrings.gi_medium_label)
+    3       -> stringResource(UiStrings.gi_high_label)
+    else    -> stringResource(UiStrings.gi_value_label, gi)
+}
+
+/** Scaled preview amount with one decimal, e.g. 19.0; whole amounts keep the decimal too. */
+private fun formatScaled(value: Double): String {
+    val rounded = kotlin.math.floor(value * 10 + 0.5) / 10
+    val whole = rounded.toLong()
+    val tenth = kotlin.math.floor((rounded - whole) * 10 + 0.5).toInt()
+    return if (tenth == 10) "${whole + 1}.0" else "$whole.$tenth"
 }
