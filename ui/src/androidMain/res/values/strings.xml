@@ -247,14 +247,16 @@
     <string name="food_import_running" comment="%1$d=foods imported so far. Example: Importing… 300">Importing… %1$d</string>
     <string name="food_import_result" comment="%1$d=imported, %2$d=skipped duplicates. Example: Imported 1246 foods, 0 already present">Imported %1$d foods, %2$d already present</string>
     <string name="food_import_failed">Import failed</string>
-    <string name="food_search_off">Search Open Food Facts</string>
+    <string name="food_search_off">Search food online</string>
     <string name="food_search_off_hint">Product, brand or barcode</string>
-    <string name="food_search_off_source">Data: Open Food Facts (ODbL). Swiss products first.</string>
-    <string name="food_search_off_short">Open Food Facts</string>
+    <string name="food_search_off_source">Data: Open Food Facts (ODbL), Swiss products first. No result: Migros is searched too.</string>
+    <string name="food_search_off_short">OFF / Migros</string>
     <string name="food_search_off_failed_network">Search failed — no connection (offline or timeout)</string>
     <string name="food_search_off_failed_http" comment="%1$d=HTTP status code. Example: Search failed — Open Food Facts returned HTTP 503">Search failed — Open Food Facts returned HTTP %1$d</string>
     <string name="food_search_off_failed_bad">Search failed — unexpected answer from Open Food Facts</string>
     <string name="food_search_off_empty">No products found</string>
+    <string name="food_migros_results">Migros (no Open Food Facts result)</string>
+    <string name="food_migros_failed">Migros search also failed</string>
     <string name="food_off_per_100" comment="%1$s=carbs with one decimal, %2$s=unit g or ml. Example: 9.0 g carbs / 100 ml">%1$s g carbs / 100 %2$s</string>
     <string name="food_off_no_carbs">No carb data</string>
     <string name="food_off_added">Added</string>
