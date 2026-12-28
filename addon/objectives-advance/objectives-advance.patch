@@ -1,0 +1,495 @@
+From bac27a300d0045720e0fe9af8966500d8e66e688 Mon Sep 17 00:00:00 2001
+From: Muse <muse@local>
+Date: Sun, 27 Dec 2026 17:24:15 +0000
+Subject: [PATCH 1/3] Objectives: one-click Advance per objective, no mandatory
+ tasks/exam/wait
+
+Advance button on the current objective (not-started or started) accomplishes it in one click regardless of tasks, exam questions or waiting time, writing the same started/accomplished timestamps normal Start+Verify write so all gates (loop invocation, LGS, closed loop, autosens, SMB, automation, concentration) lift exactly as after normal completion. The next objective is started at the same time because several gates key on it being started, so clicking through 1..10 leaves no objective limitation. Sequential only: locked or already-accomplished objectives do not advance. No NTP check on this path (normal Verify uses NTP true time to prove the wait elapsed; Advance waives the wait, so it uses device time like fake-mode verify and also works offline). Normal Start/Verify unchanged. Advance is logged as OBJECTIVES_SKIPPED.
+---
+ .../objectives/ObjectivesPluginTest.kt        | 35 +++++++++++++++
+ .../compose/ObjectivesScreenTest.kt           | 24 ++++++++++-
+ .../src/androidMain/res/values/objectives.xml |  1 +
+ .../objectives/ObjectivesPlugin.kt            | 27 ++++++++++++
+ .../compose/ObjectivesComposeContent.kt       |  1 +
+ .../objectives/compose/ObjectivesScreen.kt    | 43 ++++++++++++++++---
+ .../objectives/compose/ObjectivesUiState.kt   |  4 +-
+ .../objectives/compose/ObjectivesViewModel.kt | 22 +++++++++-
+ 8 files changed, 146 insertions(+), 11 deletions(-)
+
+diff --git a/plugins/constraints/src/androidHostTest/kotlin/app/aaps/plugins/constraints/objectives/ObjectivesPluginTest.kt b/plugins/constraints/src/androidHostTest/kotlin/app/aaps/plugins/constraints/objectives/ObjectivesPluginTest.kt
+index d9f3ef0..28c0124 100644
+--- a/plugins/constraints/src/androidHostTest/kotlin/app/aaps/plugins/constraints/objectives/ObjectivesPluginTest.kt
++++ b/plugins/constraints/src/androidHostTest/kotlin/app/aaps/plugins/constraints/objectives/ObjectivesPluginTest.kt
+@@ -104,6 +104,41 @@ class ObjectivesPluginTest : TestBaseWithProfile() {
+         assertThat(c.value()).isFalse()
+     }
+ 
++    @Test fun advanceAccomplishesCurrentAndStartsNext() {
++        objectivesPlugin.reset()
++        assertThat(objectivesPlugin.advanceObjective(0, dateUtil.now())).isTrue()
++        assertThat(objectivesPlugin.objectives[0].isStarted).isTrue()
++        assertThat(objectivesPlugin.objectives[0].isAccomplished).isTrue()
++        // Next objective is started so gates keyed on it lift without a separate Start.
++        assertThat(objectivesPlugin.objectives[1].isStarted).isTrue()
++        assertThat(objectivesPlugin.objectives[1].isAccomplished).isFalse()
++        // Already accomplished does not advance again.
++        assertThat(objectivesPlugin.advanceObjective(0, dateUtil.now())).isFalse()
++    }
++
++    @Test fun advanceRefusesLockedObjective() {
++        objectivesPlugin.reset()
++        assertThat(objectivesPlugin.advanceObjective(3, dateUtil.now())).isFalse()
++        assertThat(objectivesPlugin.objectives[3].isStarted).isFalse()
++        assertThat(objectivesPlugin.objectives[3].isAccomplished).isFalse()
++    }
++
++    @Test fun clickingThroughAllObjectivesLiftsEveryGate() = runTest {
++        objectivesPlugin.reset()
++        for (index in objectivesPlugin.objectives.indices) {
++            assertThat(objectivesPlugin.advanceObjective(index, dateUtil.now())).isTrue()
++        }
++        assertThat(objectivesPlugin.allAccomplished).isTrue()
++        assertThat(objectivesPlugin.accomplishedCount).isEqualTo(objectivesPlugin.size)
++        assertThat(objectivesPlugin.isLoopInvocationAllowed(ConstraintObject(true, aapsLogger)).value()).isTrue()
++        assertThat(objectivesPlugin.isLgsForced(ConstraintObject(false, aapsLogger)).value()).isFalse()
++        assertThat(objectivesPlugin.isClosedLoopAllowed(ConstraintObject(true, aapsLogger)).value()).isTrue()
++        assertThat(objectivesPlugin.isAutosensModeEnabled(ConstraintObject(true, aapsLogger)).value()).isTrue()
++        assertThat(objectivesPlugin.isSMBModeEnabled(ConstraintObject(true, aapsLogger)).value()).isTrue()
++        assertThat(objectivesPlugin.isAutomationEnabled(ConstraintObject(true, aapsLogger)).value()).isTrue()
++        assertThat(objectivesPlugin.isConcentrationEnabled(ConstraintObject(true, aapsLogger)).value()).isTrue()
++    }
++
+     @Test fun notStartedObjective10ShouldLimitSMBMode() = runTest {
+         objectivesPlugin.objectives[Objectives.SMB_OBJECTIVE].startedOn = 0
+         val c = objectivesPlugin.isSMBModeEnabled(ConstraintObject(true, aapsLogger))
+diff --git a/plugins/constraints/src/androidHostTest/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesScreenTest.kt b/plugins/constraints/src/androidHostTest/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesScreenTest.kt
+index d5418b2..d806785 100644
+--- a/plugins/constraints/src/androidHostTest/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesScreenTest.kt
++++ b/plugins/constraints/src/androidHostTest/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesScreenTest.kt
+@@ -34,6 +34,7 @@ class ObjectivesScreenTest {
+     private lateinit var unstartLabel: String
+     private lateinit var unfinishLabel: String
+     private lateinit var hintLabel: String
++    private lateinit var advanceLabel: String
+ 
+     @Before
+     fun setUp() {
+@@ -48,6 +49,7 @@ class ObjectivesScreenTest {
+         unstartLabel = ctx.getString(ConstraintsStringIds.idOf("objectives_button_unstart")!!)
+         unfinishLabel = ctx.getString(ConstraintsStringIds.idOf("objectives_button_unfinish")!!)
+         hintLabel = ctx.getString(ConstraintsStringIds.idOf("objectives_show_hint")!!)
++        advanceLabel = ctx.getString(ConstraintsStringIds.idOf("objectives_button_advance")!!)
+     }
+ 
+     private fun objective(
+@@ -75,7 +77,8 @@ class ObjectivesScreenTest {
+         totalTaskCount = totalTaskCount,
+         progress = progress,
+         learned = learned,
+-        canStart = state == ObjectiveState.NOT_STARTED
++        canStart = state == ObjectiveState.NOT_STARTED,
++        canAdvance = state == ObjectiveState.NOT_STARTED || state == ObjectiveState.STARTED
+     )
+ 
+     private fun task(
+@@ -98,7 +101,8 @@ class ObjectivesScreenTest {
+     private fun setContent(
+         state: ObjectivesUiState,
+         onOpenExam: (Int, Int) -> Unit = { _, _ -> },
+-        onInvokeUITask: (Int, Int) -> Unit = { _, _ -> }
++        onInvokeUITask: (Int, Int) -> Unit = { _, _ -> },
++        onAdvance: (Int) -> Unit = {}
+     ) {
+         compose.setContent {
+             MaterialTheme {
+@@ -108,6 +112,7 @@ class ObjectivesScreenTest {
+                     onReset = {},
+                     onStart = {},
+                     onVerify = {},
++                    onAdvance = onAdvance,
+                     onRequestUnstart = {},
+                     onUnfinish = {},
+                     onShowLearned = {},
+@@ -518,4 +523,19 @@ class ObjectivesScreenTest {
+ 
+         compose.onNodeWithText(learnedLabel).assertDoesNotExist()
+     }
++
++    @Test
++    fun notStartedObjective_advanceButtonAdvancesInOneClick() {
++        var advanced = -1
++        setContent(
++            ObjectivesUiState(
++                objectives = listOf(
++                    objective(index = 0, state = ObjectiveState.NOT_STARTED, title = "Objective 1")
++                )
++            ),
++            onAdvance = { advanced = it }
++        )
++        compose.onNodeWithText(advanceLabel).assertIsDisplayed().performClick()
++        assertThat(advanced).isEqualTo(0)
++    }
+ }
+diff --git a/plugins/constraints/src/androidMain/res/values/objectives.xml b/plugins/constraints/src/androidMain/res/values/objectives.xml
+index 956c381..0d36dfa 100644
+--- a/plugins/constraints/src/androidMain/res/values/objectives.xml
++++ b/plugins/constraints/src/androidMain/res/values/objectives.xml
+@@ -2,6 +2,7 @@
+ <resources>
+     <string name="objectives_button_start">Start</string>
+     <string name="objectives_button_verify">Verify</string>
++    <string name="objectives_button_advance">Advance</string>
+     <string name="nth_objective">%1$d. Objective</string>
+     <string name="objectivenotstarted">Objective %1$d not started</string>
+     <string name="objectivenotfinished">Objective %1$d not finished</string>
+diff --git a/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/ObjectivesPlugin.kt b/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/ObjectivesPlugin.kt
+index 89274b5..f4cbe79 100644
+--- a/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/ObjectivesPlugin.kt
++++ b/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/ObjectivesPlugin.kt
+@@ -82,6 +82,33 @@ class ObjectivesPlugin(
+         preferences.put(BooleanNonKey.ObjectivesScaleUsed, false)
+     }
+ 
++    /**
++     * Manually advance the current objective with one click, regardless of its tasks, exam
++     * questions or waiting time. This writes the same started/accomplished timestamps normal
++     * Start + Verify write, so every gate that reads them (loop invocation, LGS, closed loop,
++     * autosens, SMB, automation, concentration) lifts exactly as after normal completion.
++     * The next objective is started at the same time, because several gates key on the next
++     * objective being started: without that, clicking through would leave them closed until a
++     * separate Start. Sequential only: a locked objective (prior ones not accomplished) and an
++     * already accomplished one do not advance. Returns true when the objective advanced.
++     *
++     * Deliberately no NTP check: normal Verify uses NTP true time to prove the waiting time
++     * elapsed, and manual advance exists to waive that wait, so requiring network time would
++     * reintroduce the limitation. Timestamps are device time, as in the fake-mode verify path.
++     */
++    fun advanceObjective(position: Int, now: Long): Boolean {
++        val objective = objectives.getOrNull(position) ?: return false
++        if (objective.isAccomplished || !allPriorAccomplished(position)) return false
++        if (!objective.isStarted) objective.startedOn = now - 2000
++        // -1000ms: isAccomplished compares strictly against now, so this reads accomplished
++        // immediately, exactly as the normal verify path writes it.
++        objective.accomplishedOn = now - 1000
++        objectives.getOrNull(position + 1)?.let { next ->
++            if (!next.isStarted && !next.isAccomplished) next.startedOn = now - 500
++        }
++        return true
++    }
++
+     fun allPriorAccomplished(position: Int): Boolean {
+         var accomplished = true
+         for (i in 0 until position) {
+diff --git a/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesComposeContent.kt b/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesComposeContent.kt
+index cfc462f..5979a57 100644
+--- a/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesComposeContent.kt
++++ b/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesComposeContent.kt
+@@ -42,6 +42,7 @@ class ObjectivesComposeContent : ComposablePluginContent {
+             onReset = viewModel::onReset,
+             onStart = viewModel::onStart,
+             onVerify = viewModel::onVerify,
++            onAdvance = viewModel::onAdvance,
+             onRequestUnstart = viewModel::onRequestUnstart,
+             onUnfinish = viewModel::onUnfinish,
+             onShowLearned = viewModel::onShowLearned,
+diff --git a/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesScreen.kt b/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesScreen.kt
+index 6465a92..7580e8c 100644
+--- a/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesScreen.kt
++++ b/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesScreen.kt
+@@ -71,6 +71,7 @@ fun ObjectivesScreen(
+     onReset: () -> Unit,
+     onStart: (Int) -> Unit,
+     onVerify: (Int) -> Unit,
++    onAdvance: (Int) -> Unit = {},
+     onRequestUnstart: (Int) -> Unit,
+     onUnfinish: (Int) -> Unit,
+     onShowLearned: (Int) -> Unit,
+@@ -115,6 +116,7 @@ fun ObjectivesScreen(
+                     isFakeMode = state.isFakeMode,
+                     onStart = { onStart(objective.index) },
+                     onVerify = { onVerify(objective.index) },
++                    onAdvance = { onAdvance(objective.index) },
+                     onRequestUnstart = { onRequestUnstart(objective.index) },
+                     onUnfinish = { onUnfinish(objective.index) },
+                     onShowLearned = { onShowLearned(objective.index) },
+@@ -174,6 +176,7 @@ private fun ObjectiveTimelineItem(
+     isFakeMode: Boolean,
+     onStart: () -> Unit,
+     onVerify: () -> Unit,
++    onAdvance: () -> Unit,
+     onRequestUnstart: () -> Unit,
+     onUnfinish: () -> Unit,
+     onShowLearned: () -> Unit,
+@@ -234,6 +237,7 @@ private fun ObjectiveTimelineItem(
+                     objective = objective,
+                     isFakeMode = isFakeMode,
+                     onVerify = onVerify,
++                    onAdvance = onAdvance,
+                     onRequestUnstart = onRequestUnstart,
+                     onOpenExam = onOpenExam,
+                     onInvokeUITask = onInvokeUITask
+@@ -241,7 +245,8 @@ private fun ObjectiveTimelineItem(
+ 
+                 ObjectiveState.NOT_STARTED  -> NotStartedObjectiveContent(
+                     objective = objective,
+-                    onStart = onStart
++                    onStart = onStart,
++                    onAdvance = onAdvance
+                 )
+ 
+                 ObjectiveState.LOCKED       -> LockedObjectiveContent(objective = objective)
+@@ -417,6 +422,7 @@ private fun ActiveObjectiveContent(
+     objective: ObjectiveUiItem,
+     isFakeMode: Boolean,
+     onVerify: () -> Unit,
++    onAdvance: () -> Unit,
+     onRequestUnstart: () -> Unit,
+     onOpenExam: (taskIndex: Int) -> Unit,
+     onInvokeUITask: (taskIndex: Int) -> Unit
+@@ -527,6 +533,18 @@ private fun ActiveObjectiveContent(
+                         )
+                     }
+                 }
++                if (objective.canAdvance) {
++                    Spacer(modifier = Modifier.height(8.dp))
++                    OutlinedButton(
++                        onClick = onAdvance,
++                        modifier = Modifier.fillMaxWidth()
++                    ) {
++                        Text(
++                            text = stringResource(ConstraintsStrings.objectives_button_advance),
++                            textAlign = TextAlign.Center
++                        )
++                    }
++                }
+             }
+         }
+     }
+@@ -665,7 +683,8 @@ private fun HintText(text: String) {
+ @Composable
+ private fun NotStartedObjectiveContent(
+     objective: ObjectiveUiItem,
+-    onStart: () -> Unit
++    onStart: () -> Unit,
++    onAdvance: () -> Unit
+ ) {
+     Column {
+         Text(
+@@ -691,11 +710,21 @@ private fun NotStartedObjectiveContent(
+             )
+         }
+         Spacer(modifier = Modifier.height(8.dp))
+-        Button(onClick = onStart) {
+-            Text(
+-                text = stringResource(ConstraintsStrings.objectives_button_start),
+-                textAlign = TextAlign.Center
+-            )
++        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++            Button(onClick = onStart) {
++                Text(
++                    text = stringResource(ConstraintsStrings.objectives_button_start),
++                    textAlign = TextAlign.Center
++                )
++            }
++            if (objective.canAdvance) {
++                OutlinedButton(onClick = onAdvance) {
++                    Text(
++                        text = stringResource(ConstraintsStrings.objectives_button_advance),
++                        textAlign = TextAlign.Center
++                    )
++                }
++            }
+         }
+     }
+ }
+diff --git a/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesUiState.kt b/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesUiState.kt
+index 6e68fd8..aa7310d 100644
+--- a/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesUiState.kt
++++ b/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesUiState.kt
+@@ -27,7 +27,9 @@ data class ObjectiveUiItem(
+     val totalTaskCount: Int,
+     val progress: Float,
+     val learned: List<String>,
+-    val canStart: Boolean
++    val canStart: Boolean,
++    /** The current objective (not started or started, priors done) can be advanced in one click. */
++    val canAdvance: Boolean = false
+ )
+ 
+ enum class ObjectiveState {
+diff --git a/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesViewModel.kt b/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesViewModel.kt
+index 1e64971..dda7389 100644
+--- a/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesViewModel.kt
++++ b/plugins/constraints/src/commonMain/kotlin/app/aaps/plugins/constraints/objectives/compose/ObjectivesViewModel.kt
+@@ -154,7 +154,8 @@ class ObjectivesViewModel(
+                 totalTaskCount = totalCount,
+                 progress = if (totalCount > 0) completedCount.toFloat() / totalCount else 0f,
+                 learned = tasks.flatMap { it.learned },
+-                canStart = state == ObjectiveState.NOT_STARTED
++                canStart = state == ObjectiveState.NOT_STARTED,
++                canAdvance = state == ObjectiveState.NOT_STARTED || state == ObjectiveState.STARTED
+             )
+         }
+ 
+@@ -241,6 +242,25 @@ class ObjectivesViewModel(
+         }
+     }
+ 
++    /**
++     * One-click manual advance: accomplishes the current objective regardless of tasks, exam
++     * or waiting time and starts the next one, so its gates lift immediately. No NTP: see
++     * [ObjectivesPlugin.advanceObjective]. Normal Start/Verify keep working unchanged.
++     */
++    fun onAdvance(objectiveIndex: Int) {
++        if (!objectivesPlugin.advanceObjective(objectiveIndex, dateUtil.now())) return
++        uel.log(
++            action = Action.OBJECTIVES_SKIPPED,
++            source = Sources.Objectives,
++            value = ValueWithUnit.SimpleInt(objectiveIndex + 1)
++        )
++        scope.launch {
++            updateState()
++            scrollToCurrentObjective()
++            rxBus.send(EventSWUpdate(false))
++        }
++    }
++
+     private suspend fun ntpVerify(): SntpClient.NtpResult {
+         _uiState.value = _uiState.value.copy(
+             ntpVerification = NtpVerificationState(
+-- 
+2.43.0
+
+
+From 81f645d63b3485ad0331f5c1fc23e9b97764b143 Mon Sep 17 00:00:00 2001
+From: Muse <muse@local>
+Date: Mon, 28 Dec 2026 17:18:31 +0000
+Subject: [PATCH 2/3] Objectives: German label for Advance button
+
+---
+ .../constraints/src/androidMain/res/values-de-rDE/objectives.xml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/plugins/constraints/src/androidMain/res/values-de-rDE/objectives.xml b/plugins/constraints/src/androidMain/res/values-de-rDE/objectives.xml
+index 4d4c37b..b4bea88 100644
+--- a/plugins/constraints/src/androidMain/res/values-de-rDE/objectives.xml
++++ b/plugins/constraints/src/androidMain/res/values-de-rDE/objectives.xml
+@@ -2,6 +2,7 @@
+ <resources>
+     <string name="objectives_button_start">Start</string>
+     <string name="objectives_button_verify">Bestätigen</string>
++    <string name="objectives_button_advance">Überspringen</string>
+     <string name="nth_objective">%1$d. Objective (Ziel)</string>
+     <string name="objectivenotstarted">Objective %1$d nicht begonnen</string>
+     <string name="objectivenotfinished">Objective %1$d nicht abgeschlossen</string>
+-- 
+2.43.0
+
+
+From 7c095b2c751cedc37f5f3b8cd3a68ad1f383ae57 Mon Sep 17 00:00:00 2001
+From: Muse <muse@local>
+Date: Mon, 28 Dec 2026 16:24:03 +0000
+Subject: [PATCH 3/3] CI: optional buildLabel for Branch CI (Drive folder/APK
+ naming)
+
+---
+ .github/workflows/branch-ci.yml | 40 +++++++++++++++++++++++++++------
+ 1 file changed, 33 insertions(+), 7 deletions(-)
+
+diff --git a/.github/workflows/branch-ci.yml b/.github/workflows/branch-ci.yml
+index 9973b12..298e156 100644
+--- a/.github/workflows/branch-ci.yml
++++ b/.github/workflows/branch-ci.yml
+@@ -17,6 +17,11 @@ on:
+           - aapsclient2Debug
+           - pumpcontrolRelease
+           - pumpcontrolDebug
++      buildLabel:
++        description: 'Optional build label, e.g. UI-Jona v2 (APKs and Drive folder include it plus the version)'
++        required: false
++        default: ''
++        type: string
+ 
+ jobs:
+   build:
+@@ -183,6 +188,8 @@ jobs:
+           echo "VERSION_SUFFIX=$VERSION_SUFFIX" >> $GITHUB_ENV
+ 
+       - name: Extract VERSION
++        env:
++          BUILD_LABEL_INPUT: ${{ inputs.buildLabel }}
+         run: |
+           BRANCH_NAME=$(git rev-parse --abbrev-ref HEAD)
+           if echo "$BRANCH_NAME" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+@@ -191,6 +198,23 @@ jobs:
+             VERSION=$(grep 'val appVersion' buildSrc/src/main/kotlin/Versions.kt | awk -F '"' '{print $2}')
+           fi
+           echo "VERSION=$VERSION" >> $GITHUB_ENV
++          # Optional build label (e.g. "UI-Jona v2"): Drive folder "UI-Jona v2 - 4.0.1",
++          # APKs "aaps-UI-Jona-v2-4.0.1.apk". Empty label keeps the existing naming.
++          BUILD_LABEL=$(printf '%s' "$BUILD_LABEL_INPUT" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/["\\]//g')
++          LABEL_SLUG=$(printf '%s' "$BUILD_LABEL" | sed -E 's/[[:space:]]+/-/g; s/[^A-Za-z0-9._-]//g; s/-+/-/g; s/^-+//; s/-+$//')
++          if [ -n "$LABEL_SLUG" ]; then
++            DRIVE_FOLDER_NAME="$BUILD_LABEL - $VERSION"
++            APK_NAME="aaps-$LABEL_SLUG-$VERSION$VERSION_SUFFIX.apk"
++            WEAR_APK_NAME="aaps-wear-$LABEL_SLUG-$VERSION$VERSION_SUFFIX.apk"
++          else
++            DRIVE_FOLDER_NAME="$VERSION"
++            APK_NAME="aaps-$VERSION$VERSION_SUFFIX.apk"
++            WEAR_APK_NAME="aaps-wear-$VERSION$VERSION_SUFFIX.apk"
++          fi
++          echo "DRIVE_FOLDER_NAME=$DRIVE_FOLDER_NAME" >> $GITHUB_ENV
++          echo "APK_NAME=$APK_NAME" >> $GITHUB_ENV
++          echo "WEAR_APK_NAME=$WEAR_APK_NAME" >> $GITHUB_ENV
++          echo "Drive folder: AAPS/$DRIVE_FOLDER_NAME, APKs: $APK_NAME, $WEAR_APK_NAME"
+ 
+       - name: Set up JDK
+         uses: actions/setup-java@v5
+@@ -219,8 +243,8 @@ jobs:
+ 
+       - name: Rename APKs with version
+         run: |
+-          mv app/build/outputs/apk/${{ env.VARIANT_FLAVOR }}/${{ env.VARIANT_TYPE }}/*.apk aaps-${{ env.VERSION }}${{ env.VERSION_SUFFIX }}.apk
+-          mv wear/build/outputs/apk/${{ env.VARIANT_FLAVOR }}/${{ env.VARIANT_TYPE }}/*.apk aaps-wear-${{ env.VERSION }}${{ env.VERSION_SUFFIX }}.apk
++          mv app/build/outputs/apk/${{ env.VARIANT_FLAVOR }}/${{ env.VARIANT_TYPE }}/*.apk "${{ env.APK_NAME }}"
++          mv wear/build/outputs/apk/${{ env.VARIANT_FLAVOR }}/${{ env.VARIANT_TYPE }}/*.apk "${{ env.WEAR_APK_NAME }}"
+ 
+       - name: Upload APKs to Google Drive
+         run: |
+@@ -244,17 +268,19 @@ jobs:
+             echo "📂 Found AAPS folder: $AAPS_FOLDER_ID"
+           fi
+ 
+-          echo "📁 Checking or creating version folder: $VERSION"
++          echo "📁 Checking or creating version folder: $DRIVE_FOLDER_NAME"
++          FOLDER_QUERY="name='${DRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and '$AAPS_FOLDER_ID' in parents and trashed=false"
++          ENCODED_FOLDER_QUERY=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "$FOLDER_QUERY")
+           VERSION_FOLDER_ID=$(curl -s -X GET \
+             -H "Authorization: Bearer $ACCESS_TOKEN" \
+-            "https://www.googleapis.com/drive/v3/files?q=name='${VERSION}'+and+mimeType='application/vnd.google-apps.folder'+and+'$AAPS_FOLDER_ID'+in+parents+and+trashed=false" \
++            "https://www.googleapis.com/drive/v3/files?q=${ENCODED_FOLDER_QUERY}" \
+             | jq -r '.files[0].id')
+ 
+           if [ "$VERSION_FOLDER_ID" == "null" ] || [ -z "$VERSION_FOLDER_ID" ]; then
+             VERSION_FOLDER_ID=$(curl -s -X POST \
+               -H "Authorization: Bearer $ACCESS_TOKEN" \
+               -H "Content-Type: application/json" \
+-              -d "{\"name\": \"${VERSION}\", \"mimeType\": \"application/vnd.google-apps.folder\", \"parents\": [\"$AAPS_FOLDER_ID\"]}" \
++              -d "$(jq -n --arg name "$DRIVE_FOLDER_NAME" --arg parent "$AAPS_FOLDER_ID" '{name: $name, mimeType: "application/vnd.google-apps.folder", parents: [$parent]}')" \
+               "https://www.googleapis.com/drive/v3/files" | jq -r '.id')
+             echo "📂 Created version folder: $VERSION_FOLDER_ID"
+           else
+@@ -302,8 +328,8 @@ jobs:
+             echo "✅ Uploaded: $NAME"
+           }
+ 
+-          upload_to_gdrive "aaps-${VERSION}${VERSION_SUFFIX}.apk" "aaps-${VERSION}${VERSION_SUFFIX}.apk"
+-          upload_to_gdrive "aaps-wear-${VERSION}${VERSION_SUFFIX}.apk" "aaps-wear-${VERSION}${VERSION_SUFFIX}.apk"
++          upload_to_gdrive "$APK_NAME" "$APK_NAME"
++          upload_to_gdrive "$WEAR_APK_NAME" "$WEAR_APK_NAME"
+ 
+           echo "🎉 APKs successfully uploaded to Google Drive!"
+ 
+-- 
+2.43.0
+
