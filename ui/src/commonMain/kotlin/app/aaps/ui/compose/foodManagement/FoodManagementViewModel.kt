@@ -10,6 +10,7 @@ import app.aaps.core.interfaces.bolus.BatchAction
 import app.aaps.core.interfaces.bolus.BatchExecutor
 import app.aaps.core.interfaces.clientcontrol.ActionProgress
 import app.aaps.core.interfaces.configuration.Config
+import app.aaps.core.interfaces.db.FoodFavorites
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.db.observeChanges
 import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
@@ -23,6 +24,7 @@ import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.sync.NsClient
 import app.aaps.core.keys.interfaces.ClientRole
+import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.clientcontrol.RecordRemoval
 import app.aaps.core.ui.clientcontrol.showActionFailure
@@ -62,6 +64,7 @@ class FoodManagementViewModel(
     private val rh: TextResolver,
     private val rxBus: RxBus,
     private val config: Config,
+    private val preferences: Preferences,
 ) : ViewModel() {
 
 
@@ -145,7 +148,8 @@ class FoodManagementViewModel(
     private fun loadData() {
         viewModelScope.launch {
             try {
-                val foods = persistenceLayer.getFoods()
+                // Stars live in preferences, not the database (see FoodFavorites): overlay them here.
+                val foods = FoodFavorites.overlay(preferences, persistenceLayer.getFoods())
                 val categories = foods.mapNotNull { it.category }.filter { it.isNotBlank() }.distinct().sorted()
                 val subCategories = foods.mapNotNull { it.subCategory }.filter { it.isNotBlank() }.distinct().sorted()
                 _uiState.update {
@@ -184,6 +188,12 @@ class FoodManagementViewModel(
      */
     fun toggleFavorite(food: FD) {
         if (!uiState.value.editAllowed) return
+        // This phone's star set changes at once; the FoodSave below syncs it through the
+        // master and Nightscout to the other phones.
+        FoodFavorites.setStarred(preferences, food, !food.favorite)
+        _uiState.update { state ->
+            state.copy(foods = state.foods.map { if (it.id == food.id) it.copy(favorite = !food.favorite) else it })
+        }
         val action = BatchAction.FoodSave(
             food = BatchAction.Remove.Ref(nsId = food.ids.nightscoutId, localId = food.id),
             name = food.name,
@@ -334,7 +344,13 @@ class FoodManagementViewModel(
             try {
                 when (val prepared = batchExecutor.prepare(listOf(action), Sources.Food, label)) {
                     is ActionProgress.Prepared -> when (val committed = batchExecutor.commit(prepared.id, Sources.Food, label)) {
-                        ActionProgress.Applied     -> _uiState.update {
+                        ActionProgress.Applied     -> {
+                            // A renamed/recategorised starred food keeps its star under the new name key.
+                            if (edited != null && edited.favorite) {
+                                FoodFavorites.setStarred(preferences, edited, false)
+                                FoodFavorites.setStarred(preferences, edited.ids.nightscoutId, name, action.category, true)
+                            }
+                            _uiState.update {
                             if (it.editorMode == FoodSheetMode.ADD_TO_MEAL) {
                                 // Saved from the preview: back to read-only, percentage kept (#5868).
                                 val saved = (edited ?: FD(name = name, portion = action.portion, carbs = action.carbs)).copy(
@@ -346,6 +362,7 @@ class FoodManagementViewModel(
                                     .copy(mealPercentage = it.mealPercentage, mealPercentageText = it.mealPercentageText)
                             } else {
                                 it.copy(showEditor = false)
+                            }
                             }
                         }
                         is ActionProgress.Rejected -> showActionFailure(committed, label, rh, rxBus, config)

@@ -21,7 +21,7 @@ data class FD(
     var energy: Int? = null, // in kJ
     var unit: String = "g",
     var gi: Int? = null, // GI category 1-3 (#5868)
-    var favorite: Boolean = false // starred favourite, synced via Nightscout like gi
+    var favorite: Boolean = false // starred favourite, synced via Nightscout like gi; in-memory only, stored in preferences (FoodFavorites), never in the DB
 
 ) : HasIDs {
 

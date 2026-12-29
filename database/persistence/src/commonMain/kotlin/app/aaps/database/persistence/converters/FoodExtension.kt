@@ -20,7 +20,6 @@ fun Food.fromDb(): FD =
         energy = this.energy,
         unit = this.unit,
         gi = this.gi,
-        favorite = this.favorite,
         ids = this.interfaceIDs.fromDb()
     )
 
@@ -41,6 +40,5 @@ fun FD.toDb(): Food =
         energy = this.energy,
         unit = this.unit,
         gi = this.gi,
-        favorite = this.favorite,
         interfaceIDs_backing = this.ids.toDb()
     )

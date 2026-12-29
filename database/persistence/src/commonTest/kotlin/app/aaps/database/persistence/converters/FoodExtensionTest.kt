@@ -37,8 +37,7 @@ internal class FoodExtensionTest {
             protein = 5,
             energy = 600,
             unit = "ml",
-            gi = 40,
-            favorite = true
+            gi = 40
         )
 
     private fun sampleEntity(): Food =
@@ -66,8 +65,7 @@ internal class FoodExtensionTest {
             protein = 2,
             energy = 300,
             unit = "g",
-            gi = 38,
-            favorite = true
+            gi = 38
         )
 
     @Test
@@ -94,7 +92,6 @@ internal class FoodExtensionTest {
         assertEquals(600, back.energy)
         assertEquals("ml", back.unit)
         assertEquals(40, back.gi)
-        assertTrue(back.favorite)
 
         // Nested IDs round-trips too.
         assertEquals("nsSys", back.ids.nightscoutSystemId)
@@ -128,7 +125,6 @@ internal class FoodExtensionTest {
         assertEquals(300, back.energy)
         assertEquals("g", back.unit)
         assertEquals(38, back.gi)
-        assertTrue(back.favorite)
 
         assertEquals("eSys", back.interfaceIDs.nightscoutSystemId)
         assertEquals("eId", back.interfaceIDs.nightscoutId)
@@ -156,7 +152,6 @@ internal class FoodExtensionTest {
         assertNull(back.protein)
         assertNull(back.energy)
         assertNull(back.gi)
-        assertFalse(back.favorite)
         assertNull(back.referenceId)
         assertEquals("g", back.unit)
     }

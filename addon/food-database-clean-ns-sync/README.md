@@ -54,13 +54,24 @@ parsing still needs the on-device test.
 Star (★/☆) on each food row in the food list and the bolus-wizard food
 selector (same screen). "★ Favourites"/"★ Favoriten" chip first in the
 category row filters to starred foods; in "All" starred foods sort to the
-top. The flag is a `favorite` Boolean on the food record (database v37,
-migration adds the column, existing foods unstarred) and syncs exactly like
-the GI category: master uploads it to Nightscout (`favorite` field on the
+top. The flag syncs exactly like the GI category: master uploads it to
+Nightscout (`favorite` field on the
 food document, missing = unstarred), followers download it, a client stars
 through the master (`BatchAction.FoodSave.favorite`). Editor saves preserve
 the star; BLV/OFF/Migros imports start unstarred and dedupe never overwrites
 an existing (starred) food.
+
+**No database change, reverse-install safe:** the star is deliberately NOT
+a database column. The food table and database version (v36) are identical
+to stock master, and applicationId/versionCode (1500) are unchanged, so
+this build and a stock AAPS build (same signing key) can be installed over
+each other as an app update without losing the database, history or an
+active pod. Each phone keeps its copy of the stars in preferences
+(`StringNonKey.FoodFavorites`, a JSON set of food keys — Nightscout id
+and/or name+category, see `FoodFavorites`); `FD.favorite` exists only in
+memory, overlaid from that set for the UI and the Nightscout upload, and
+written back into it on download/toggle. Going back to stock leaves the
+stars in Nightscout and in preferences, so they reappear on return.
 
 ## Excluded (deliberately not imported)
 

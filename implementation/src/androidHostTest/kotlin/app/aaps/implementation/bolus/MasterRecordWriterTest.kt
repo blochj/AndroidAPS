@@ -53,7 +53,7 @@ class MasterRecordWriterTest : TestBaseWithProfile() {
         whenever(activePlugin.activeCalibration).thenReturn(calibration)
         sut = MasterRecordWriter(
             persistenceLayer, baseText, dateUtil, profileUtil, profileFunction, decimalFormatter, translator, activePlugin,
-            uel, xDripSource, xDripBroadcast, aapsLogger
+            uel, xDripSource, xDripBroadcast, aapsLogger, preferences
         )
     }
 

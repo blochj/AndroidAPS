@@ -14,7 +14,10 @@ import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.events.EventShowDialog
 import app.aaps.core.interfaces.sync.NsClient
+import app.aaps.core.interfaces.db.FoodFavorites
+import app.aaps.core.keys.StringNonKey
 import app.aaps.core.keys.interfaces.ClientRole
+import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.CoreUiStrings
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +50,10 @@ internal class FoodManagementViewModelTest {
     @Mock private lateinit var rh: TextResolver
     @Mock private lateinit var rxBus: RxBus
     @Mock private lateinit var config: Config
+    @Mock private lateinit var preferences: Preferences
+
+    /** Backing store for the mocked preferences (the starred-foods set lives there, not in the DB). */
+    private val prefStore = mutableMapOf<String, String>()
 
     private val dispatcher = StandardTestDispatcher()
     private val paired = MutableStateFlow(true)
@@ -72,6 +79,11 @@ internal class FoodManagementViewModelTest {
         whenever(rh.gs(CoreUiStrings.add_food)).thenReturn("Add Food")
         whenever(rh.gs(CoreUiStrings.edit_food)).thenReturn("Edit Food")
         whenever(rh.gs(CoreUiStrings.removerecord)).thenReturn("Remove")
+        prefStore.clear()
+        whenever(preferences.get(StringNonKey.FoodFavorites)).thenAnswer { prefStore[StringNonKey.FoodFavorites.key] ?: "[]" }
+        whenever(preferences.put(eq(StringNonKey.FoodFavorites), any<String>())).thenAnswer {
+            prefStore[StringNonKey.FoodFavorites.key] = it.getArgument<String>(1); Unit
+        }
     }
 
     @AfterEach
@@ -79,7 +91,7 @@ internal class FoodManagementViewModelTest {
 
     private fun build(client: Boolean): FoodManagementViewModel {
         whenever(config.AAPSCLIENT).thenReturn(client)
-        return FoodManagementViewModel(persistenceLayer, aapsLogger, batchExecutor, nsClient, rh, rxBus, config).also { sut = it }
+        return FoodManagementViewModel(persistenceLayer, aapsLogger, batchExecutor, nsClient, rh, rxBus, config, preferences).also { sut = it }
     }
 
     private fun runPending() = dispatcher.scheduler.advanceUntilIdle()
@@ -387,6 +399,8 @@ internal class FoodManagementViewModelTest {
         assertThat(save.name).isEqualTo("Apple")
         assertThat(save.carbs).isEqualTo(12)
         assertThat(save.gi).isEqualTo(2)
+        // The star is also in this phone's preferences set at once (no DB column).
+        assertThat(FoodFavorites.isStarred(preferences, food)).isTrue()
     }
 
     @Test

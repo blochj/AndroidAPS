@@ -23,6 +23,7 @@ import app.aaps.core.interfaces.InterfacesStrings
 import app.aaps.core.interfaces.bolus.BatchAction
 import app.aaps.core.interfaces.bolus.MasterActionExecutor
 import app.aaps.core.interfaces.calibration.AddEntryResult
+import app.aaps.core.interfaces.db.FoodFavorites
 import app.aaps.core.interfaces.db.PersistenceLayer
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
@@ -36,6 +37,7 @@ import app.aaps.core.interfaces.sync.XDripBroadcast
 import app.aaps.core.interfaces.utils.DateUtil
 import app.aaps.core.interfaces.utils.DecimalFormatter
 import app.aaps.core.interfaces.utils.Translator
+import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.keys.interfaces.TextRef
 import app.aaps.core.ui.CoreUiStrings
 import app.aaps.core.ui.extensions.friendlyDescription
@@ -66,7 +68,8 @@ class MasterRecordWriter(
     private val uel: UserEntryLogger,
     private val xDripSource: XDripSource,
     private val xDripBroadcast: XDripBroadcast,
-    private val aapsLogger: AAPSLogger
+    private val aapsLogger: AAPSLogger,
+    private val preferences: Preferences
 ) {
 
     /** A record found in this database, ready to describe and to remove. */
@@ -405,6 +408,9 @@ class MasterRecordWriter(
                 favorite = save.favorite
             )
             persistenceLayer.insertOrUpdateFood(food)
+            // The star is not a database column (see FoodFavorites): keep this phone's set in step,
+            // so the Nightscout upload overlays the right flag. Covers a client's star via the master.
+            FoodFavorites.setStarred(preferences, stored?.ids?.nightscoutId, food.name, food.category, save.favorite)
             uel.log(action = Action.FOOD, source = source, note = save.name)
         }
     }
