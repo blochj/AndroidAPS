@@ -91,6 +91,8 @@ class LoadFoodsRunner(
 
     private companion object {
 
-        const val LIMIT = 1000
+        // 2,000, not upstream's 1,000: the bundled Swiss BLV import alone is 1,246 foods, so a
+        // 1,000 cap would silently cut the shared list on every follower.
+        const val LIMIT = 2000
     }
 }

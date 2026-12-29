@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
@@ -54,6 +55,8 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
@@ -89,6 +92,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.aaps.core.data.configuration.Constants
 import app.aaps.core.data.format.NumberFormat
@@ -124,6 +129,8 @@ import app.aaps.core.ui.compose.stringResourceOrNull
 import app.aaps.ui.UiStrings
 import app.aaps.ui.compose.components.RecordOnlyBanner
 import app.aaps.ui.compose.components.SmbBeingDeliveredBanner
+import app.aaps.ui.compose.foodManagement.FoodManagementScreen
+import app.aaps.ui.compose.foodManagement.FoodManagementViewModel
 import kotlinx.coroutines.launch
 
 @Composable
@@ -148,6 +155,28 @@ fun WizardDialogScreen(
     var showNoAction by rememberSaveable { mutableStateOf(false) }
     var showRecordOnly by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showFoodSelector by rememberSaveable { mutableStateOf(false) }
+
+    // Food selector over the wizard (#5868): the wizard state underneath is untouched, so
+    // correction, carb time, BG, percentage, profile and meal type survive adding a food.
+    if (showFoodSelector) {
+        Dialog(
+            onDismissRequest = { showFoodSelector = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(modifier = Modifier.fillMaxSize()) {
+                val foodManagementViewModel: FoodManagementViewModel = metroViewModel()
+                FoodManagementScreen(
+                    viewModel = foodManagementViewModel,
+                    onNavigateBack = { showFoodSelector = false },
+                    onNavigateToWizard = { item ->
+                        viewModel.addMealItem(item)
+                        showFoodSelector = false
+                    }
+                )
+            }
+        }
+    }
 
     // Settings bottom sheet
     if (showSettings) {
@@ -221,7 +250,9 @@ fun WizardDialogScreen(
         onCalculationExpandToggle = viewModel::toggleCalculationExpanded,
         onNavigateBack = onNavigateBack,
         onConfirmClick = { showConfirmation = true },
-        onSettingsClick = { showSettings = true }
+        onSettingsClick = { showSettings = true },
+        onAddFoodClick = { showFoodSelector = true },
+        onRemoveMealItem = viewModel::removeMealItem
     )
 }
 
@@ -249,7 +280,9 @@ internal fun WizardDialogContent(
     onCalculationExpandToggle: () -> Unit,
     onNavigateBack: () -> Unit,
     onConfirmClick: () -> Unit,
-    onSettingsClick: () -> Unit
+    onSettingsClick: () -> Unit,
+    onAddFoodClick: () -> Unit = {},
+    onRemoveMealItem: (Int) -> Unit = {}
 ) {
     val focusManager = LocalFocusManager.current
     val scrollState = rememberScrollState()
@@ -690,6 +723,95 @@ internal fun WizardDialogContent(
                             increment3 = uiState.carbsButtonIncrement3,
                             onAddCarbs = onAddCarbs
                         )
+
+                        // Meal composed from stored foods (#5868), under the CHO field.
+                        uiState.mealItems.forEachIndexed { index, item ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        UiStrings.meal_item,
+                                        item.name,
+                                        item.percentage,
+                                        decimalFormatter.to1Decimal(item.carbs)
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { onRemoveMealItem(index) }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = stringResource(UiStrings.meal_remove_food, item.name),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = onAddFoodClick) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(stringResource(UiStrings.add_to_meal_action))
+                            }
+                            if (uiState.mealTotalManuallyAdjusted) {
+                                Text(
+                                    text = stringResource(UiStrings.meal_total_manually_adjusted),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                        // Absorption suggestion from the CHO-weighted GI category: shown,
+                        // never applied by itself; Apply hides once that type is selected.
+                        val absorption = uiState.absorption
+                        if (absorption.averageGi != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        when {
+                                            absorption.partial        -> UiStrings.meal_absorption_partial
+                                            absorption.averageGi < 1.5 -> UiStrings.meal_absorption_slow
+                                            absorption.averageGi < 2.5 -> UiStrings.meal_absorption_medium
+                                            else                       -> UiStrings.meal_absorption_fast
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                val suggested = absorption.suggestedCarbsType
+                                if (suggested != null && suggested != uiState.carbsType) {
+                                    Text(
+                                        text = stringResource(
+                                            UiStrings.meal_suggested_type,
+                                            stringResource(
+                                                when (suggested) {
+                                                    CarbsType.BREAD -> UiStrings.carbs_type_bread_short
+                                                    CarbsType.CAKE  -> UiStrings.carbs_type_cake_short
+                                                    CarbsType.PIZZA -> UiStrings.carbs_type_pizza_short
+                                                }
+                                            )
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    TextButton(onClick = { onCarbsTypeChange(suggested) }) {
+                                        Text(stringResource(UiStrings.apply))
+                                    }
+                                }
+                            }
+                        }
 
                         // Carbs type selector
                         Row(

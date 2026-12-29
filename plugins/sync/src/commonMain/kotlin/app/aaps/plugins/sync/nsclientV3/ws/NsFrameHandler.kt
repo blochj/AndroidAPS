@@ -230,6 +230,7 @@ class NsFrameHandler(
                 storeDataForDb.addToDeleteFood(identifier)
                 store { updateDeletedFoodsInDb() }
             }
+
         }
     }
 

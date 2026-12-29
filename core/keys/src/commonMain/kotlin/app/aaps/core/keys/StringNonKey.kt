@@ -126,4 +126,11 @@ enum class StringNonKey(
     NsClientControlMasterSigningKey(key = "nsclient_control_master_signing_key", defaultValue = "", exportable = false),
     NsClientControlMasterSigningKeyUrl(key = "nsclient_control_master_signing_key_url", defaultValue = "", exportable = false),
 
+    // Starred food favourites (food-database addon), as a JSON array of food keys (see FoodFavorites).
+    // Deliberately a preference, not a database column: the food table stays identical to stock AAPS, so
+    // this build and a stock build can be installed over each other without losing the database. The star
+    // itself syncs through Nightscout (the `favorite` field on the food document); this set is only this
+    // phone's copy of it. Not exported: Nightscout re-sends the stars to a new phone.
+    FoodFavorites(key = "food_favorites", defaultValue = "[]", exportable = false),
+
 }

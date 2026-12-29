@@ -136,7 +136,7 @@ internal class LoadFoodsWorkerTest : TestBaseWithProfile() {
         val result = sut.doWorkAndLog()
 
         assertIs<ListenableWorker.Result.Success>(result)
-        verify(nsAndroidClient).getFoods(1000)
+        verify(nsAndroidClient).getFoods(2000)
         verify(nsIncomingDataProcessor).processFood(any())
         verify(storeDataForDb).storeFoodsToDb()
         assertThat(nsClientV3Plugin.lastLoadedSrvModified.collections.food).isEqualTo(7000)
@@ -166,12 +166,16 @@ internal class LoadFoodsWorkerTest : TestBaseWithProfile() {
         val result = sut.doWorkAndLog()
 
         assertIs<ListenableWorker.Result.Success>(result)
-        verify(nsAndroidClient).getFoods(1000)
+        verify(nsAndroidClient).getFoods(2000)
         verify(nsIncomingDataProcessor).processFood(argThat { (this as List<*>).size == 2 })
         verify(storeDataForDb).storeFoodsToDb()
         assertThat(nsClientV3Plugin.lastLoadedSrvModified.collections.food).isEqualTo(6000)
     }
 
+    /**
+     * A change reads the whole list, not only the changes from `/history`. Before Nightscout 15.0.9 the food editor
+     * saved no `srvModified`: `/lastModified` showed the change, but `/history` did not return it.
+     */
     @Test
     fun `without the time of the server the list is read, and the saved time stays`() = runTest(timeout = 30.seconds) {
         state(loaded = 5000, onServer = null)
@@ -180,7 +184,7 @@ internal class LoadFoodsWorkerTest : TestBaseWithProfile() {
         val result = sut.doWorkAndLog()
 
         assertIs<ListenableWorker.Result.Success>(result)
-        verify(nsAndroidClient).getFoods(1000)
+        verify(nsAndroidClient).getFoods(2000)
         assertThat(nsClientV3Plugin.lastLoadedSrvModified.collections.food).isEqualTo(5000)
     }
 
@@ -193,7 +197,7 @@ internal class LoadFoodsWorkerTest : TestBaseWithProfile() {
         val result = sut.doWorkAndLog()
 
         assertIs<ListenableWorker.Result.Success>(result)
-        verify(nsAndroidClient).getFoods(1000)
+        verify(nsAndroidClient).getFoods(2000)
         verify(nsIncomingDataProcessor).processFood(argThat { (this as List<*>).size == 2 })
     }
 
@@ -265,7 +269,7 @@ internal class LoadFoodsWorkerTest : TestBaseWithProfile() {
         whenever(config.AAPSCLIENT).thenReturn(true)
         state(loaded = 5000, onServer = 6000)
         storedFoods("id-Apple", "id-Gone")
-        whenever(nsAndroidClient.getFoods(anyInt())).thenReturn(NSAndroidClient.ReadResponse(200, 0, listOf(food("Apple")), documents = 1000))
+        whenever(nsAndroidClient.getFoods(anyInt())).thenReturn(NSAndroidClient.ReadResponse(200, 0, listOf(food("Apple")), documents = 2000))
 
         sut.doWorkAndLog()
 

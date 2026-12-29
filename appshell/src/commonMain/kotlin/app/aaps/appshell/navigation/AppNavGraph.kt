@@ -393,6 +393,11 @@ fun NavGraphBuilder.appNavGraph(
                 type = NavType.StringType
                 nullable = true
                 defaultValue = null
+            },
+            navArgument("meal") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
             }
         )
     ) {
@@ -785,9 +790,9 @@ fun NavGraphBuilder.appNavGraph(
         app.aaps.ui.compose.foodManagement.FoodManagementScreen(
             viewModel = foodManagementViewModel,
             onNavigateBack = { navController.safePopBackStack() },
-            onNavigateToWizard = { carbs, name ->
+            onNavigateToWizard = { item ->
                 withProtection(ProtectionCheck.Protection.BOLUS) {
-                    navController.navigate(AppRoute.WizardDialog.createRoute(carbs = carbs, notes = name))
+                    navController.navigate(AppRoute.WizardDialog.createRoute(meal = item.encode()))
                 }
             }
         )

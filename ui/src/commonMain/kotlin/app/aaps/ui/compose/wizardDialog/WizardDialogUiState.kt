@@ -22,6 +22,12 @@ data class WizardDialogUiState(
     val notes: String = "",
     val selectedProfileIndex: Int = 0,
 
+    // Meal composed from stored foods (#5868): exact scaled items, the manual CHO delta the user
+    // added on top of the meal total, and whether the note is theirs rather than the meal's.
+    val mealItems: List<WizardMealItem> = emptyList(),
+    val mealManualDelta: Int = 0,
+    val notesEditedByUser: Boolean = false,
+
     // Toggles
     val useBg: Boolean = true,
     val useTT: Boolean = false,

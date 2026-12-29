@@ -11,6 +11,7 @@ import app.aaps.core.interfaces.concurrent.aapsIoDispatcher
 import app.aaps.core.interfaces.configuration.Config
 import app.aaps.core.interfaces.configuration.ExternalOptions
 import app.aaps.core.interfaces.db.PersistenceLayer
+import app.aaps.core.interfaces.db.FoodFavorites
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.L
 import app.aaps.core.interfaces.logging.LTag
@@ -1022,7 +1023,8 @@ class NSClientV3Plugin(
             Operation.UPDATE -> nsAndroidClient?.let { return@let it::updateFood }
         }
         try {
-            val data = dataPair.value.toNSFood()
+            // Database foods read unstarred; the star lives in preferences (see FoodFavorites).
+            val data = FoodFavorites.overlay(preferences, dataPair.value).toNSFood()
             val id = dataPair.value.ids.nightscoutId
             nsClientRepository.addLog(
                 when (operation) {

@@ -7,6 +7,7 @@ import app.aaps.core.data.model.ICfg
 import app.aaps.core.data.model.TE
 import app.aaps.core.data.time.T
 import app.aaps.core.interfaces.configuration.Config
+import app.aaps.core.interfaces.db.FoodFavorites
 import app.aaps.core.interfaces.insulin.InsulinType
 import app.aaps.core.interfaces.logging.AAPSLogger
 import app.aaps.core.interfaces.logging.LTag
@@ -320,6 +321,9 @@ class NsIncomingDataProcessor(
                 for (i in 0 until data.size)
                     foods += (data[i] as NSFood).toFood()
             }
+            // Stars are not a database column (see FoodFavorites): take them from the
+            // Nightscout documents into this phone's preferences set.
+            FoodFavorites.applyDownloaded(preferences, foods)
             storeDataForDb.addToFoods(foods)
         } catch (error: Exception) {
             aapsLogger.error("Error: ", error)

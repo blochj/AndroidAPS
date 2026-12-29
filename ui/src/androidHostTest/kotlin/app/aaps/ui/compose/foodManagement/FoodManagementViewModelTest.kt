@@ -14,7 +14,10 @@ import app.aaps.core.interfaces.resources.TextResolver
 import app.aaps.core.interfaces.rx.bus.RxBus
 import app.aaps.core.interfaces.rx.events.EventShowDialog
 import app.aaps.core.interfaces.sync.NsClient
+import app.aaps.core.interfaces.db.FoodFavorites
+import app.aaps.core.keys.StringNonKey
 import app.aaps.core.keys.interfaces.ClientRole
+import app.aaps.core.keys.interfaces.Preferences
 import app.aaps.core.ui.CoreUiStrings
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +50,10 @@ internal class FoodManagementViewModelTest {
     @Mock private lateinit var rh: TextResolver
     @Mock private lateinit var rxBus: RxBus
     @Mock private lateinit var config: Config
+    @Mock private lateinit var preferences: Preferences
+
+    /** Backing store for the mocked preferences (the starred-foods set lives there, not in the DB). */
+    private val prefStore = mutableMapOf<String, String>()
 
     private val dispatcher = StandardTestDispatcher()
     private val paired = MutableStateFlow(true)
@@ -72,6 +79,11 @@ internal class FoodManagementViewModelTest {
         whenever(rh.gs(CoreUiStrings.add_food)).thenReturn("Add Food")
         whenever(rh.gs(CoreUiStrings.edit_food)).thenReturn("Edit Food")
         whenever(rh.gs(CoreUiStrings.removerecord)).thenReturn("Remove")
+        prefStore.clear()
+        whenever(preferences.get(StringNonKey.FoodFavorites)).thenAnswer { prefStore[StringNonKey.FoodFavorites.key] ?: "[]" }
+        whenever(preferences.put(eq(StringNonKey.FoodFavorites), any<String>())).thenAnswer {
+            prefStore[StringNonKey.FoodFavorites.key] = it.getArgument<String>(1); Unit
+        }
     }
 
     @AfterEach
@@ -79,7 +91,7 @@ internal class FoodManagementViewModelTest {
 
     private fun build(client: Boolean): FoodManagementViewModel {
         whenever(config.AAPSCLIENT).thenReturn(client)
-        return FoodManagementViewModel(persistenceLayer, aapsLogger, batchExecutor, nsClient, rh, rxBus, config).also { sut = it }
+        return FoodManagementViewModel(persistenceLayer, aapsLogger, batchExecutor, nsClient, rh, rxBus, config, preferences).also { sut = it }
     }
 
     private fun runPending() = dispatcher.scheduler.advanceUntilIdle()
@@ -172,6 +184,80 @@ internal class FoodManagementViewModelTest {
         assertThat(sut.uiState.value.showEditor).isFalse()
     }
 
+    @Test
+    fun `add to meal opens read-only preview and percentage steps clamp`() {
+        build(client = false)
+        val food = FD(name = "Croissant", portion = 80.0, carbs = 38, gi = 2)
+        sut.openAddToMeal(food)
+
+        var state = sut.uiState.value
+        assertThat(state.showEditor).isTrue()
+        assertThat(state.editorReadOnly).isTrue()
+        assertThat(state.editorGi).isEqualTo(2)
+        assertThat(state.mealPercentage).isEqualTo(100)
+
+        sut.stepMealPercentage(-5)
+        sut.stepMealPercentage(-45)
+        assertThat(sut.uiState.value.mealPercentage).isEqualTo(50)
+        assertThat(sut.mealItemForAdd()?.carbs).isEqualTo(19.0)
+        assertThat(sut.mealItemForAdd()?.gi).isEqualTo(2)
+        // The stored food is never changed by the percentage.
+        assertThat(food.carbs).isEqualTo(38)
+
+        sut.updateMealPercentageText("900")
+        assertThat(sut.uiState.value.mealPercentage).isEqualTo(500)
+        sut.updateMealPercentageText("")
+        assertThat(sut.uiState.value.mealPercentage).isEqualTo(500)
+        state = sut.uiState.value
+        assertThat(state.editorCarbs).isEqualTo("38")
+    }
+
+    @Test
+    fun `cancel while editing from preview discards edits and keeps percentage`() {
+        build(client = false)
+        sut.openAddToMeal(FD(name = "Croissant", portion = 80.0, carbs = 38, gi = 1))
+        sut.updateMealPercentage(50)
+        sut.startEditingFromPreview()
+        sut.updateEditorCarbs("99")
+        sut.updateEditorGi(3)
+        sut.cancelEditor()
+
+        val state = sut.uiState.value
+        assertThat(state.showEditor).isTrue()
+        assertThat(state.editorReadOnly).isTrue()
+        assertThat(state.editorCarbs).isEqualTo("38")
+        assertThat(state.editorGi).isEqualTo(1)
+        assertThat(state.mealPercentage).isEqualTo(50)
+    }
+
+    @Test
+    fun `save preserves gi and returns to preview keeping percentage`() {
+        build(client = false)
+        runPending()
+        runBlocking {
+            whenever(batchExecutor.prepare(any(), any(), any()))
+                .thenReturn(ActionProgress.Prepared(1L, emptyList()))
+            whenever(batchExecutor.commit(any(), any(), any(), any()))
+                .thenReturn(ActionProgress.Applied)
+        }
+        sut.openAddToMeal(FD(name = "Croissant", portion = 80.0, carbs = 38, gi = 2))
+        sut.updateMealPercentage(50)
+        sut.startEditingFromPreview()
+        sut.saveFood()
+        runPending()
+
+        val captor = argumentCaptor<List<BatchAction>>()
+        runBlocking { verify(batchExecutor).prepare(captor.capture(), any(), any()) }
+        val save = captor.firstValue.single() as BatchAction.FoodSave
+        assertThat(save.gi).isEqualTo(2)
+        assertThat(save.carbs).isEqualTo(38)
+
+        val state = sut.uiState.value
+        assertThat(state.showEditor).isTrue()
+        assertThat(state.editorReadOnly).isTrue()
+        assertThat(state.mealPercentage).isEqualTo(50)
+    }
+
     // ----- Who can change food -----
 
     @Test
@@ -224,7 +310,7 @@ internal class FoodManagementViewModelTest {
         whenever(batchExecutor.commit(eq(7L), eq(Sources.Food), any(), any())).thenReturn(ActionProgress.Applied)
         build(client = true)
         runPending()
-        val food = FD(id = 3, name = "Apple", portion = 100.0, carbs = 12, gi = 2, ids = IDs(nightscoutId = "f1"))
+        val food = FD(id = 3, name = "Apple", portion = 100.0, carbs = 12, gi = 2, favorite = true, ids = IDs(nightscoutId = "f1"))
         sut.openEditor(food)
         sut.updateEditorCarbs("14")
         sut.updateEditorFat("")
@@ -238,6 +324,9 @@ internal class FoodManagementViewModelTest {
         assertThat(save.food).isEqualTo(BatchAction.Remove.Ref(nsId = "f1", localId = 3))
         assertThat(save.carbs).isEqualTo(14)
         assertThat(save.fat).isNull()
+        // The editor has no star field: saving must not unstar the food.
+        assertThat(save.favorite).isTrue()
+        assertThat(save.gi).isEqualTo(2)
         verify(persistenceLayer, never()).insertOrUpdateFood(any())
         assertThat(sut.uiState.value.showEditor).isFalse()
         assertThat(sut.uiState.value.isSaving).isFalse()
@@ -289,5 +378,41 @@ internal class FoodManagementViewModelTest {
         assertThat(remove.records).containsExactly(BatchAction.Remove.Ref(nsId = "f1", localId = 3))
         assertThat(sut.removal.confirmation.value?.id).isEqualTo(9)
         assertThat(sut.uiState.value.showEditor).isFalse()
+    }
+
+    @Test
+    fun `toggling the star sends the flipped favourite with all values unchanged`() = runBlocking<Unit> {
+        whenever(batchExecutor.prepare(any(), eq(Sources.Food), any())).thenReturn(ActionProgress.Prepared(id = 11))
+        whenever(batchExecutor.commit(eq(11L), eq(Sources.Food), any(), any())).thenReturn(ActionProgress.Applied)
+        build(client = true)
+        runPending()
+        val food = FD(id = 3, name = "Apple", category = "Fruit", portion = 100.0, carbs = 12, gi = 2, ids = IDs(nightscoutId = "f1"))
+
+        sut.toggleFavorite(food)
+        runPending()
+
+        val captor = argumentCaptor<List<BatchAction>>()
+        verify(batchExecutor).prepare(captor.capture(), eq(Sources.Food), eq("Edit Food"))
+        val save = captor.firstValue.single() as BatchAction.FoodSave
+        assertThat(save.food).isEqualTo(BatchAction.Remove.Ref(nsId = "f1", localId = 3))
+        assertThat(save.favorite).isTrue()
+        assertThat(save.name).isEqualTo("Apple")
+        assertThat(save.carbs).isEqualTo(12)
+        assertThat(save.gi).isEqualTo(2)
+        // The star is also in this phone's preferences set at once (no DB column).
+        assertThat(FoodFavorites.isStarred(preferences, food)).isTrue()
+    }
+
+    @Test
+    fun `favourites filter clears the category filter and vice versa`() {
+        build(client = false)
+        sut.setFilterCategory("Fruit")
+        sut.setFilterFavorites(true)
+        assertThat(sut.uiState.value.filterFavorites).isTrue()
+        assertThat(sut.uiState.value.filterCategory).isNull()
+
+        sut.setFilterCategory("Fruit")
+        assertThat(sut.uiState.value.filterFavorites).isFalse()
+        assertThat(sut.uiState.value.filterCategory).isEqualTo("Fruit")
     }
 }

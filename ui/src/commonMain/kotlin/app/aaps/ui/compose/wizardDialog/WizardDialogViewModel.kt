@@ -172,6 +172,8 @@ class WizardDialogViewModel(
     private suspend fun initialize() {
         val initialCarbs = savedStateHandle.get<String>("carbs")?.toIntOrNull()
         val initialNotes = savedStateHandle.get<String>("notes")
+        // First food of a meal composed in the Food list (#5868), handed over encoded.
+        val initialMealItem = WizardMealItem.decode(savedStateHandle.get<String>("meal"))
 
         val profileStore = profileRepository.profile.value ?: return
 
@@ -218,12 +220,19 @@ class WizardDialogViewModel(
                 initialized = true,
                 // User inputs
                 bg = currentBg,
-                carbs = initialCarbs ?: 0,
+                carbs = initialMealItem?.let { mealCarbsRounded(listOf(it)).coerceIn(0, maxCarbs) } ?: initialCarbs ?: 0,
                 percentage = percentage,
                 directCorrection = 0.0,
                 carbTime = 0,
-                notes = initialNotes ?: "",
+                notes = initialMealItem?.noteFragment ?: initialNotes ?: "",
                 selectedProfileIndex = 0,
+                mealItems = listOfNotNull(initialMealItem),
+                mealManualDelta = initialMealItem?.let {
+                    mealCarbsRounded(listOf(it)).coerceIn(0, maxCarbs) - mealCarbsRounded(listOf(it))
+                } ?: 0,
+                // A note handed over without a meal is treated as the user's own: adding foods
+                // must not silently overwrite it. A meal note is automatic until edited.
+                notesEditedByUser = initialMealItem == null && !initialNotes.isNullOrBlank(),
                 // Toggles
                 useBg = true,
                 useTT = true,
@@ -269,16 +278,24 @@ class WizardDialogViewModel(
     }
 
     fun updateCarbs(value: Int) {
-        val state = uiState.value
-        val clamped = value.coerceIn(0, state.maxCarbs)
-        _uiState.update { it.copy(carbs = clamped) }
+        // With a meal present this records the manual delta against the meal total (#5868).
+        _uiState.update { it.withManualCarbs(value) }
         recalculate()
     }
 
     fun addCarbs(increment: Int) {
-        val state = uiState.value
-        val newValue = (state.carbs + increment).coerceIn(0, state.maxCarbs)
-        _uiState.update { it.copy(carbs = newValue) }
+        _uiState.update { it.withManualCarbs(it.carbs + increment) }
+        recalculate()
+    }
+
+    /** Add a scaled stored food to the meal; every other wizard input stays as set (#5868). */
+    fun addMealItem(item: WizardMealItem) {
+        _uiState.update { it.withAddedMealItem(item) }
+        recalculate()
+    }
+
+    fun removeMealItem(index: Int) {
+        _uiState.update { it.withRemovedMealItem(index) }
         recalculate()
     }
 
@@ -316,7 +333,8 @@ class WizardDialogViewModel(
     // The note and the alarm recalculate too: the confirmation and the record-only path read them from the
     // wizard of the last calculation, so a change made last was lost (#5415).
     fun updateNotes(value: String) {
-        _uiState.update { it.copy(notes = value) }
+        // Once the user edits the note it is theirs: meal changes never overwrite it (#5868).
+        _uiState.update { it.copy(notes = value, notesEditedByUser = it.notesEditedByUser || value != it.notes) }
         recalculate()
     }
 

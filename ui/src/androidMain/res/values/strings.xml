@@ -217,6 +217,65 @@
     <string name="wizard_carbs_type_bread_desc">100% immediate carbs, no extended carbs</string>
     <string name="wizard_carbs_type_desc" comment="What the cake or pizza carb type does. %1$d=percent the carbs are reduced by, %2$d=percent added as eCarbs, %3$d=minutes until the eCarbs start, %4$d=hours they are spread over. Example: Carbs reduced by 10%, added eCarbs 20% delayed 60 min for 2 h">Carbs reduced by %1$d%%, added eCarbs %2$d%% delayed %3$d min for %4$d h</string>
     <string name="wizard_include_info">Tap to include/exclude from calculation:\n• BG — blood glucose (ON at start)\n• TT — temp target (ON at start)\n• Trend — BG trend (last state remembered)\n• IOB — insulin on board (ON at start)\n• COB — carbs on board (last state remembered)</string>
+    <!-- Food multi-food meal (#5868) -->
+    <string name="add_to_meal">Add to meal</string>
+    <string name="add_to_meal_action">ADD</string>
+    <string name="edit">Edit</string>
+    <string name="apply">Apply</string>
+    <string name="food_percentage">Percentage</string>
+    <string name="food_percentage_increase">Increase percentage</string>
+    <string name="food_percentage_decrease">Decrease percentage</string>
+    <string name="gi_category">GI category</string>
+    <string name="gi_none">None</string>
+    <string name="gi_low">Low</string>
+    <string name="gi_medium">Medium</string>
+    <string name="gi_high">High</string>
+    <string name="gi_low_label">GI low</string>
+    <string name="gi_medium_label">GI medium</string>
+    <string name="gi_high_label">GI high</string>
+    <string name="gi_value_label" comment="%1$d=stored GI value that is not a category. Example: GI 40">GI %1$d</string>
+    <string name="meal_item" comment="%1$s=food name, %2$d=percentage of the stored portion, %3$s=carbs in grams with one decimal. Example: Cornetto farcito 50% — 19.0 g">%1$s %2$d%% — %3$s g</string>
+    <string name="meal_remove_food" comment="%1$s=food name. Example: Remove Cornetto farcito from meal">Remove %1$s from meal</string>
+    <string name="meal_total_manually_adjusted">Total manually adjusted</string>
+    <string name="meal_absorption_slow">Meal absorption: slow</string>
+    <string name="meal_absorption_medium">Meal absorption: medium</string>
+    <string name="meal_absorption_fast">Meal absorption: fast</string>
+    <string name="meal_absorption_partial">Meal absorption: partial (GI missing)</string>
+    <string name="meal_suggested_type" comment="%1$s=meal type name. Example: Suggested: Pizza">Suggested: %1$s</string>
+    <string name="carbs_type_bread_short">Bread</string>
+    <string name="carbs_type_cake_short">Cake</string>
+    <string name="carbs_type_pizza_short">Pizza</string>
+
+    <!-- Food databases: Swiss BLV import + Open Food Facts search -->
+    <string name="food_import_blv">Import Swiss (BLV)</string>
+    <string name="food_import_blv_title">Swiss Food Composition Database</string>
+    <string name="food_import_blv_text" comment="%1$d=number of foods. Example: Add 1246 Swiss foods (per 100 g) to your food list? Foods already in the list are skipped.">Add %1$d Swiss foods (per 100 g) to your food list? Foods already in the list are skipped, nothing is overwritten.</string>
+    <string name="food_import_blv_source">Source: Swiss Food Composition Database V7.1, FSVO/BLV, naehrwertdaten.ch</string>
+    <string name="food_import_running" comment="%1$d=foods imported so far. Example: Importing… 300">Importing… %1$d</string>
+    <string name="food_import_result" comment="%1$d=imported, %2$d=skipped duplicates. Example: Imported 1246 foods, 0 already present">Imported %1$d foods, %2$d already present</string>
+    <string name="food_import_failed">Import failed</string>
+    <string name="food_search_off">Search food online</string>
+    <string name="food_search_off_hint">Product, brand or barcode</string>
+    <string name="food_search_off_source">Data: Open Food Facts (ODbL), Swiss products first. No result: Migros is searched too.</string>
+    <string name="food_search_off_short">OFF / Migros</string>
+    <string name="food_search_off_failed_network">Search failed — no connection (offline or timeout)</string>
+    <string name="food_search_off_failed_http" comment="%1$d=HTTP status code. Example: Search failed — Open Food Facts returned HTTP 503">Search failed — Open Food Facts returned HTTP %1$d</string>
+    <string name="food_search_off_failed_bad">Search failed — unexpected answer from Open Food Facts</string>
+    <string name="food_search_off_empty">No products found</string>
+    <string name="food_migros_results">Migros (no Open Food Facts result)</string>
+    <string name="food_migros_failed">Migros search also failed</string>
+    <string name="food_off_per_100" comment="%1$s=carbs with one decimal, %2$s=unit g or ml. Example: 9.0 g carbs / 100 ml">%1$s g carbs / 100 %2$s</string>
+    <string name="food_off_no_carbs">No carb data</string>
+    <string name="food_off_added">Added</string>
+    <string name="food_off_add">Add</string>
+    <string name="food_off_scan">Scan</string>
+    <string name="food_off_scan_hint">Point the camera at the product barcode</string>
+    <string name="food_off_scan_camera_refused">Camera permission denied. You can still type the barcode or product name.</string>
+    <string name="food_off_scan_unavailable">Camera scanning is not available here. Type the barcode instead.</string>
+    <string name="food_off_scan_torch">Torch</string>
+    <string name="food_favourites">Favourites</string>
+    <string name="food_favourite_add">Star as favourite</string>
+    <string name="food_favourite_remove">Remove favourite star</string>
 
     <!-- Treatments -->
     <string name="no_records_available">No records available</string>

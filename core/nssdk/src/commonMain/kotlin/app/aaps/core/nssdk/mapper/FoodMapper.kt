@@ -40,7 +40,8 @@ internal fun RemoteFood.toNSFood(): NSFood? {
                 fat = fat,
                 protein = protein,
                 energy = energy,
-                gi = gi
+                gi = gi,
+                favorite = favorite == true
             )
 
         else   -> return null
@@ -63,6 +64,7 @@ internal fun NSFood.toFoodChanges(): JsonObject = buildJsonObject {
     put("protein", protein)
     put("energy", energy)
     put("gi", gi)
+    put("favorite", favorite)
 }
 
 internal fun NSFood.toRemoteFood(): RemoteFood =
@@ -85,5 +87,6 @@ internal fun NSFood.toRemoteFood(): RemoteFood =
         fat = fat,
         protein = protein,
         energy = energy,
-        gi = gi
+        gi = gi,
+        favorite = favorite
     )
